@@ -1,0 +1,258 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
+import { PhotoCapture } from "@/components/PhotoCapture";
+import { QUOTE_TEMPLATES } from "@/content/quote-templates";
+import { formatRM } from "@/domain/money";
+import type { DeviceSecret } from "@/domain/password-vault";
+import type { TicketStatus } from "@/domain/status";
+import type { StatusOption } from "@/server/board";
+import type { GradeOption } from "@/server/quotes";
+import {
+  addAfterPhotosAction,
+  addNoteAction,
+  changeStatusAction,
+  createQuoteAction,
+  recordPaymentAction,
+  revealPasswordAction,
+} from "./actions";
+
+const err = (m: string | null) => (m ? <p role="alert" className="mt-2 text-byfix-red">{m}</p> : null);
+
+export function StatusPanel({ ticketId, version, options }: { ticketId: string; version: number; options: StatusOption[] }) {
+  const router = useRouter();
+  const [partsEta, setPartsEta] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function go(to: TicketStatus) {
+    setBusy(true);
+    setError(null);
+    const r = await changeStatusAction(ticketId, to, version, partsEta || undefined);
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    router.refresh();
+  }
+  if (options.length === 0) return <p className="text-byfix-muted">Tiada perubahan status lagi</p>;
+  return (
+    <div className="space-y-3">
+      {options.some((o) => o.needsPartsEta) && (
+        <Input label="Anggaran part sampai" type="date" value={partsEta} onChange={(e) => setPartsEta(e.target.value)} />
+      )}
+      <ul className="space-y-2">
+        {options.map((o) => (
+          <li key={o.to}>
+            <Button disabled={busy || !!o.reason} onClick={() => go(o.to)}>{o.label}</Button>
+            {o.reason && <span className="ml-3 text-sm text-byfix-warning">{o.reason}</span>}
+          </li>
+        ))}
+      </ul>
+      {err(error)}
+    </div>
+  );
+}
+
+function describe(s: DeviceSecret): string {
+  if (s.kind === "PATTERN") return `Corak: ${s.points.map((p) => p + 1).join(" → ")}`;
+  return `${s.kind === "PIN" ? "PIN" : "Kata laluan"}: ${s.value}`;
+}
+
+export function PasswordReveal({ ticketId }: { ticketId: string }) {
+  const [shown, setShown] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+
+  async function reveal() {
+    setError(null);
+    const r = await revealPasswordAction(ticketId);
+    if (!r.ok) return setError(r.error);
+    setShown(describe(r.secret));
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setShown(null), 30_000);
+  }
+  return (
+    <div className="mt-3">
+      {shown ? (
+        <p role="status" className="rounded-lg border border-byfix-red bg-byfix-raised p-3 font-mono">{shown} <span className="text-xs text-byfix-muted">(hilang dalam 30 saat)</span></p>
+      ) : (
+        <Button variant="secondary" onClick={reveal}>Lihat password</Button>
+      )}
+      {err(error)}
+    </div>
+  );
+}
+
+export function NoteForm({ ticketId }: { ticketId: string }) {
+  const router = useRouter();
+  const [body, setBody] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  async function save() {
+    const r = await addNoteAction(ticketId, body);
+    if (!r.ok) return setError(r.error);
+    setBody("");
+    setError(null);
+    router.refresh();
+  }
+  return (
+    <div>
+      <Input label="Nota dalaman" value={body} onChange={(e) => setBody(e.target.value)} />
+      <Button className="mt-2" variant="secondary" disabled={!body.trim()} onClick={save}>Simpan nota</Button>
+      {err(error)}
+    </div>
+  );
+}
+
+export function AfterPhotos({ ticketId }: { ticketId: string }) {
+  const router = useRouter();
+  const [keys, setKeys] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [captureKey, setCaptureKey] = useState(0);
+  async function save() {
+    const r = await addAfterPhotosAction(ticketId, keys);
+    if (!r.ok) return setError(r.error);
+    setError(null);
+    setKeys([]);
+    setCaptureKey((k) => k + 1);
+    router.refresh();
+  }
+  return (
+    <div className="space-y-3">
+      <PhotoCapture key={captureKey} phase="AFTER" required={3} onChange={setKeys} />
+      <Button disabled={keys.length === 0} onClick={save}>Simpan gambar SELEPAS</Button>
+      {err(error)}
+    </div>
+  );
+}
+
+export function QuoteForm({ ticketId, gradeChoices }: { ticketId: string; gradeChoices: GradeOption[] }) {
+  const router = useRouter();
+  const [rows, setRows] = useState<{ label: string; priceRm: string }[]>([]);
+  const [media, setMedia] = useState<string[]>([]);
+  const [grades, setGrades] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const setRow = (i: number, p: Partial<{ label: string; priceRm: string }>) =>
+    setRows((cur) => cur.map((r, n) => (n === i ? { ...r, ...p } : r)));
+  const total = rows.reduce((a, r) => a + Math.round((Number(r.priceRm) || 0) * 100), 0);
+
+  async function send() {
+    setBusy(true);
+    setError(null);
+    const r = await createQuoteAction(ticketId, { items: rows, mediaKeys: media, gradeOptionIds: grades });
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    setSent(r.path);
+    setRows([]);
+    setGrades([]);
+    router.refresh();
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Templat kerosakan">
+        {QUOTE_TEMPLATES.map((t) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => setRows((cur) => [...cur, { label: t === "Lain-lain" ? "" : t, priceRm: "" }])}
+            className="min-h-11 rounded-full border border-byfix-border px-4 hover:border-byfix-red"
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      {rows.map((r, i) => (
+        <div key={i} className="flex flex-wrap items-end gap-2">
+          <div className="min-w-48 flex-1">
+            <Input label={`Kerosakan ${i + 1}`} value={r.label} onChange={(e) => setRow(i, { label: e.target.value })} />
+          </div>
+          <div className="w-36">
+            <Input label={`Harga ${i + 1} (RM)`} inputMode="decimal" value={r.priceRm} onChange={(e) => setRow(i, { priceRm: e.target.value })} />
+          </div>
+          <Button variant="secondary" aria-label={`Buang kerosakan ${i + 1}`} onClick={() => setRows((cur) => cur.filter((_, n) => n !== i))}>Buang</Button>
+        </div>
+      ))}
+      {rows.length > 0 && <p>Jumlah tambahan: <strong>{formatRM(total)}</strong></p>}
+
+      {gradeChoices.length > 0 && (
+        <fieldset className="rounded-lg border border-byfix-border p-3">
+          <legend className="px-1 text-sm text-byfix-muted">Pilihan gred untuk pelanggan (pilihan, harga ini ganti jumlah di atas)</legend>
+          {gradeChoices.map((g) => (
+            <label key={g.id} className="flex min-h-11 items-center gap-2">
+              <input
+                type="checkbox"
+                checked={grades.includes(g.id)}
+                onChange={(e) => setGrades((cur) => (e.target.checked ? [...cur, g.id] : cur.filter((x) => x !== g.id)))}
+              />
+              {g.repairType}{g.grade ? ` ${g.grade}` : ""} · {formatRM(g.priceSen)} · jaminan {g.warrantyMonths} bulan
+            </label>
+          ))}
+        </fieldset>
+      )}
+
+      <div>
+        <p className="mb-1 text-sm text-byfix-muted">Gambar / bukti (pilihan)</p>
+        <PhotoCapture phase="QUOTE" required={6} onChange={setMedia} />
+      </div>
+      <Button disabled={busy || rows.length === 0} onClick={send}>Hantar sebut harga</Button>
+      {err(error)}
+      {sent && (
+        <p role="status" className="text-byfix-success">
+          Sebut harga dihantar. Pautan pelanggan: <Link href={sent} className="underline">{sent.slice(0, 18)}…</Link>
+        </p>
+      )}
+    </div>
+  );
+}
+
+const METHODS = [
+  ["TUNAI", "Tunai"],
+  ["KAD", "Kad"],
+  ["QR", "QR"],
+  ["TRANSFER", "Transfer"],
+] as const;
+
+export function PaymentForm({ ticketId, balanceSen, needsTest }: { ticketId: string; balanceSen: number; needsTest: boolean }) {
+  const router = useRouter();
+  const [method, setMethod] = useState<(typeof METHODS)[number][0]>("TUNAI");
+  const [amount, setAmount] = useState((balanceSen / 100).toFixed(2));
+  const [tested, setTested] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    const r = await recordPaymentAction(ticketId, { method, amountRm: amount, testedInFrontOfCustomer: tested });
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    router.refresh();
+  }
+  return (
+    <div className="max-w-sm space-y-3">
+      <label className="block text-sm text-byfix-muted">
+        Kaedah bayaran
+        <select
+          value={method}
+          onChange={(e) => setMethod(e.target.value as typeof method)}
+          className="mt-1 block min-h-11 w-full rounded-lg border border-byfix-border bg-byfix-raised px-3 text-base text-byfix-white"
+        >
+          {METHODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+      </label>
+      <Input label="Jumlah dibayar (RM)" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+      <label className="flex min-h-11 items-center gap-2">
+        <input type="checkbox" checked={tested} onChange={(e) => setTested(e.target.checked)} />
+        Fon telah diuji di depan pelanggan{needsTest ? " (wajib)" : ""}
+      </label>
+      <Button disabled={busy} onClick={save}>Rekod bayaran</Button>
+      {err(error)}
+    </div>
+  );
+}

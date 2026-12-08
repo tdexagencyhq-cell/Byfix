@@ -72,15 +72,15 @@ model Staff {
 }
 
 model Customer {
-  id          String   @id @default(cuid())
-  phone       String   @unique
+  id          String    @id @default(cuid())
+  phone       String    @unique
   name        String
   email       String?
   address     String?
   source      Source
   sourceOther String?
   tags        String[]
-  createdAt   DateTime @default(now())
+  createdAt   DateTime  @default(now())
   tickets     Ticket[]
   consents    Consent[]
 }
@@ -140,7 +140,7 @@ model AuditLog {
 }
 
 model PriceItem {
-  id             String   @id @default(cuid())
+  id             String  @id @default(cuid())
   brand          String
   model          String
   repairType     String
@@ -148,7 +148,7 @@ model PriceItem {
   priceSen       Int
   costSen        Int?
   warrantyMonths Int
-  active         Boolean  @default(true)
+  active         Boolean @default(true)
 
   // NOTE: the migration makes this index NULLS NOT DISTINCT so grade=null rows are unique too.
   @@unique([brand, model, repairType, grade])
@@ -195,8 +195,10 @@ model Ticket {
   paidAt              DateTime?
   warrantyEndsAt      DateTime?
   version             Int          @default(0)
+  extraRefused        Boolean      @default(false)
   createdAt           DateTime     @default(now())
 
+  notes          TicketNote[]
   photos         TicketPhoto[]
   events         StatusEvent[]
   quotes         Quote[]
@@ -232,20 +234,39 @@ model StatusEvent {
 }
 
 model Quote {
-  id           String    @id @default(cuid())
-  ticketId     String
-  ticket       Ticket    @relation(fields: [ticketId], references: [id])
-  token        String    @unique
-  items        Json
-  extraSen     Int
-  mediaKeys    String[]
-  autoApproved Boolean   @default(false)
-  sentAt       DateTime  @default(now())
-  decision     QuoteDecision?
-  decidedBy    String?
-  decidedAt    DateTime?
-  wantsCall    Boolean   @default(false)
-  remindedAt   DateTime?
+  id                   String         @id @default(cuid())
+  ticketId             String
+  ticket               Ticket         @relation(fields: [ticketId], references: [id])
+  token                String         @unique
+  items                Json
+  extraSen             Int
+  mediaKeys            String[]
+  autoApproved         Boolean        @default(false)
+  sentAt               DateTime       @default(now())
+  decision             QuoteDecision?
+  decidedBy            String?
+  decidedAt            DateTime?
+  wantsCall            Boolean        @default(false)
+  wantsCallAt          DateTime?
+  remindedAt           DateTime?
+  /// Ticket's agreed price when the quote was made ("Harga asal").
+  baseSen              Int?
+  /// Grade options attached by the technician: [{ id, repairType, grade, priceSen, warrantyMonths }]. Never holds cost.
+  gradeOptions         Json?
+  chosenOptionId       String?
+  chosenGrade          String?
+  chosenWarrantyMonths Int?
+
+  @@index([ticketId])
+}
+
+model TicketNote {
+  id       String   @id @default(cuid())
+  ticketId String
+  ticket   Ticket   @relation(fields: [ticketId], references: [id])
+  staffId  String
+  body     String
+  at       DateTime @default(now())
 
   @@index([ticketId])
 }

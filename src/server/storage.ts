@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { hmac, hmacEquals } from "./hmac";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -17,15 +17,12 @@ export function makeObjectKey(phase: string, now: Date, uuid: string): string {
 }
 
 export function signKey(key: string, exp: number, secret: string): string {
-  if (!secret) throw new Error("SESSION_SECRET tidak ditetapkan");
-  return createHmac("sha256", secret).update(`${key}\n${exp}`).digest("base64url");
+  return hmac(`${key}\n${exp}`, secret);
 }
 
 export function verifySignature(key: string, exp: number, sig: string, secret: string, nowMs = Date.now()): boolean {
   if (!secret || !Number.isFinite(exp) || exp * 1000 < nowMs || !sig) return false;
-  const expected = Buffer.from(signKey(key, exp, secret));
-  const given = Buffer.from(sig);
-  return expected.length === given.length && timingSafeEqual(expected, given);
+  return hmacEquals(`${key}\n${exp}`, sig, secret);
 }
 
 function safeKey(key: string): boolean {

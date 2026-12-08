@@ -1,0 +1,223 @@
+import { test, expect, beforeEach, afterAll } from "vitest";
+import { prisma } from "@/server/db";
+import { createTicket, changeStatus, getTicket, setTicketEventHandler } from "@/server/tickets";
+import {
+  createQuote,
+  decideQuote,
+  revealPassword,
+  recordPayment,
+  addNote,
+  signQuotePhone,
+  verifyQuotePhone,
+  publicQuoteView,
+} from "@/server/quotes";
+import { resetDb, makeStaff, validInput, addPhotos } from "./helpers";
+
+let counterId: string;
+let techId: string;
+beforeEach(async () => {
+  await resetDb();
+  setTicketEventHandler(null);
+  counterId = (await makeStaff("counter1")).id;
+  techId = (await prisma.staff.create({ data: { name: "t1", username: "t1", passwordHash: "x", roles: ["TECHNICIAN"] } })).id;
+});
+afterAll(() => prisma.$disconnect());
+
+async function ticketWith(extra: Partial<typeof validInput> = {}, to: "DIAGNOSIS" | "SEDANG_BAIKI" = "DIAGNOSIS") {
+  const t = await createTicket({ ...validInput, assignedTechId: techId, agreedSen: 25000, ...extra }, counterId);
+  let cur = await changeStatus(t.id, "DIAGNOSIS", techId, t.version);
+  if (to === "SEDANG_BAIKI") cur = await changeStatus(t.id, "SEDANG_BAIKI", techId, cur.version);
+  return cur;
+}
+
+async function quoteNeedingApproval(extra: Partial<typeof validInput> = {}) {
+  const t = await ticketWith(extra);
+  const q = await createQuote(t.id, techId, { items: [{ label: "Bateri kembung", priceSen: 8000 }], mediaKeys: [] });
+  return { t, q };
+}
+
+test("auto-approved under customer limit", async () => {
+  const t = await ticketWith({ autoApproveLimitSen: 10000 });
+  const q = await createQuote(t.id, techId, { items: [{ label: "Bateri kembung", priceSen: 8000 }], mediaKeys: [] });
+  expect(q.autoApproved).toBe(true);
+  expect((await getTicket(t.id)).status).toBe("DIAGNOSIS");
+});
+
+test("over limit sends quote, moves to MENUNGGU_KELULUSAN and emits QUOTE_SENT", async () => {
+  const seen: string[] = [];
+  const t = await ticketWith({ autoApproveLimitSen: 5000 });
+  setTicketEventHandler((_id, e) => void seen.push(e.kind));
+  const q = await createQuote(t.id, techId, { items: [{ label: "Bateri kembung", priceSen: 8000 }], mediaKeys: [] });
+  expect(q.autoApproved).toBe(false);
+  expect((await getTicket(t.id)).status).toBe("MENUNGGU_KELULUSAN");
+  expect(seen).toEqual(["STATUS", "QUOTE_SENT"]);
+});
+
+test("quote media keys must be quote uploads", async () => {
+  const t = await ticketWith();
+  await expect(createQuote(t.id, techId, { items: [{ label: "x", priceSen: 1 }], mediaKeys: ["before/2026/12/a.jpg"] })).rejects.toThrow();
+});
+
+test("double decision", async () => {
+  const { q } = await quoteNeedingApproval();
+  expect((await decideQuote(q.token, "SETUJU", "60111")).changed).toBe(true);
+  expect((await decideQuote(q.token, "TOLAK", "60222")).changed).toBe(false);
+  expect((await getTicket(q.ticketId)).status).toBe("SEDANG_BAIKI");
+});
+
+test("concurrent decisions: exactly one wins", async () => {
+  const { q } = await quoteNeedingApproval();
+  const rs = await Promise.all([decideQuote(q.token, "SETUJU", "60111"), decideQuote(q.token, "TOLAK", "60222")]);
+  expect(rs.filter((r) => r.changed)).toHaveLength(1);
+});
+
+test("SETUJU with preset future partsEta goes to TUNGGU_PART", async () => {
+  const { t, q } = await quoteNeedingApproval();
+  await prisma.ticket.update({ where: { id: t.id }, data: { partsEta: new Date(Date.now() + 86400_000) } });
+  await decideQuote(q.token, "SETUJU", "60111");
+  expect((await getTicket(t.id)).status).toBe("TUNGGU_PART");
+});
+
+test("TOLAK returns to DIAGNOSIS flagged extraRefused; flag clears when tech moves on", async () => {
+  const { t, q } = await quoteNeedingApproval();
+  await decideQuote(q.token, "TOLAK", "60111");
+  const d = await getTicket(t.id);
+  expect(d.status).toBe("DIAGNOSIS");
+  expect(d.extraRefused).toBe(true);
+  const r = await changeStatus(t.id, "SEDANG_BAIKI", techId, d.version);
+  expect(r.extraRefused).toBe(false);
+});
+
+test("NAK_BERCAKAP alerts only on the false->true flip", async () => {
+  const { q } = await quoteNeedingApproval();
+  const a = await decideQuote(q.token, "NAK_BERCAKAP", "60111");
+  expect(a.changed).toBe(true);
+  expect(a.quote.wantsCall).toBe(true);
+  const at = a.quote.wantsCallAt;
+  expect(at).not.toBeNull();
+  const b = await decideQuote(q.token, "NAK_BERCAKAP", "60111");
+  expect(b.changed).toBe(false);
+  expect(b.quote.wantsCallAt).toEqual(at);
+  expect(b.quote.decision).toBeNull();
+  // still decidable afterwards
+  expect((await decideQuote(q.token, "SETUJU", "60111")).changed).toBe(true);
+});
+
+test("grade options: customer must pick one; chosen price and warranty apply; no cost leaks", async () => {
+  const oled = await prisma.priceItem.create({
+    data: { brand: "Apple", model: "iPhone 12", repairType: "Tukar LCD", grade: "OLED", priceSen: 65000, costSen: 42000, warrantyMonths: 6 },
+  });
+  const incell = await prisma.priceItem.create({
+    data: { brand: "Apple", model: "iPhone 12", repairType: "Tukar LCD", grade: "INCELL", priceSen: 25000, costSen: 12000, warrantyMonths: 1 },
+  });
+  const t = await ticketWith({ agreedSen: undefined });
+  const q = await createQuote(t.id, techId, {
+    items: [{ label: "Skrin LCD rosak", priceSen: 0 }],
+    mediaKeys: [],
+    gradeOptionIds: [oled.id, incell.id],
+  });
+  expect(q.autoApproved).toBe(false);
+  await expect(decideQuote(q.token, "SETUJU", "60111")).rejects.toThrow("Sila pilih satu pilihan dahulu");
+  await expect(decideQuote(q.token, "SETUJU", "60111", "nope")).rejects.toThrow("Sila pilih satu pilihan dahulu");
+  const view = await publicQuoteView(q.token);
+  expect(JSON.stringify(view)).not.toMatch(/cost|42000|12000|margin/i);
+  const r = await decideQuote(q.token, "SETUJU", "60111", incell.id);
+  expect(r.quote.extraSen).toBe(25000);
+  expect(r.quote.chosenGrade).toBe("INCELL");
+  expect((await getTicket(t.id)).warrantyMonths).toBe(1);
+});
+
+test("grade options must belong to the ticket's device", async () => {
+  const other = await prisma.priceItem.create({
+    data: { brand: "Samsung", model: "A54", repairType: "Tukar LCD", priceSen: 1000, warrantyMonths: 3 },
+  });
+  const t = await ticketWith();
+  await expect(
+    createQuote(t.id, techId, { items: [{ label: "x", priceSen: 0 }], mediaKeys: [], gradeOptionIds: [other.id] }),
+  ).rejects.toThrow("Pilihan gred tidak sah");
+});
+
+test("signed ?n= param rejects tampering and other tokens", () => {
+  const s = signQuotePhone("tok1", "60123456789");
+  expect(verifyQuotePhone("tok1", s)).toBe("60123456789");
+  expect(verifyQuotePhone("tok2", s)).toBeNull();
+  expect(verifyQuotePhone("tok1", s.replace("60123456789", "60199999999"))).toBeNull();
+  expect(verifyQuotePhone("tok1", "60123456789")).toBeNull();
+  expect(verifyQuotePhone("tok1", null)).toBeNull();
+});
+
+test("password reveal logged and refused for wrong tech", async () => {
+  const t = await ticketWith();
+  const other = await prisma.staff.create({ data: { name: "t2", username: "t2", passwordHash: "x", roles: ["TECHNICIAN"] } });
+  expect(await revealPassword(t.id, techId)).toEqual({ kind: "PIN", value: "1234" });
+  expect(await prisma.passwordAccess.count({ where: { ticketId: t.id } })).toBe(1);
+  await expect(revealPassword(t.id, other.id)).rejects.toThrow();
+  await expect(revealPassword(t.id, counterId)).rejects.toThrow();
+  expect(await prisma.passwordAccess.count({ where: { ticketId: t.id } })).toBe(1);
+});
+
+async function readyTicket(extra: Partial<typeof validInput> = {}) {
+  const t = await ticketWith(extra, "SEDANG_BAIKI");
+  let v = (await changeStatus(t.id, "QC", techId, t.version)).version;
+  await addPhotos(t.id, "AFTER");
+  v = (await changeStatus(t.id, "SIAP_DIAMBIL", techId, v)).version;
+  return { id: t.id, v };
+}
+
+test("payment must match balance", async () => {
+  const { id } = await readyTicket();
+  await expect(recordPayment(id, techId, { method: "TUNAI", amountSen: 1, testedInFrontOfCustomer: true })).rejects.toThrow(
+    "Jumlah bayaran mesti sama dengan baki RM 250.00",
+  );
+});
+
+test("no-password ticket requires test in front of customer", async () => {
+  const { id } = await readyTicket({ secret: undefined });
+  await expect(recordPayment(id, techId, { method: "TUNAI", amountSen: 25000, testedInFrontOfCustomer: false })).rejects.toThrow(
+    "Uji fon di depan pelanggan dahulu",
+  );
+  const t = await recordPayment(id, techId, { method: "TUNAI", amountSen: 25000, testedInFrontOfCustomer: true });
+  expect(t.paymentSen).toBe(25000);
+});
+
+test("payment includes approved extras and deposit; sets warranty with month-end clamp", async () => {
+  const { t: pre, q } = await quoteNeedingApproval({ depositSen: 5000, warrantyMonths: 1 });
+  await decideQuote(q.token, "SETUJU", "60111");
+  const t = await getTicket(pre.id);
+  const qc = await changeStatus(t.id, "QC", techId, t.version);
+  await addPhotos(t.id, "AFTER");
+  await changeStatus(t.id, "SIAP_DIAMBIL", techId, qc.version);
+  // 25000 + 8000 - 5000
+  await expect(recordPayment(t.id, techId, { method: "KAD", amountSen: 28000, testedInFrontOfCustomer: false }, new Date("2027-01-31T04:00:00Z"))).resolves.toMatchObject({
+    paymentSen: 28000,
+    paymentMethod: "KAD",
+  });
+  const paid = await getTicket(t.id);
+  expect(paid.warrantyEndsAt).toEqual(new Date("2027-02-28T00:00:00+08:00"));
+  await changeStatus(t.id, "SELESAI", techId, paid.version);
+  expect((await getTicket(t.id)).status).toBe("SELESAI");
+  await expect(recordPayment(t.id, techId, { method: "KAD", amountSen: 28000, testedInFrontOfCustomer: true })).rejects.toThrow();
+});
+
+test("price item warranty beats the ticket field", async () => {
+  const item = await prisma.priceItem.create({
+    data: { brand: "Apple", model: "iPhone 12", repairType: "Tukar skrin", priceSen: 25000, warrantyMonths: 6 },
+  });
+  const { id } = await readyTicket({ priceItemId: item.id, warrantyMonths: 1 });
+  await recordPayment(id, techId, { method: "TUNAI", amountSen: 25000, testedInFrontOfCustomer: true }, new Date("2026-12-08T04:00:00Z"));
+  expect((await getTicket(id)).warrantyEndsAt).toEqual(new Date("2027-06-08T00:00:00+08:00"));
+});
+
+test("diagnosis-fee only payment when device cannot be repaired: no warranty", async () => {
+  const t = await ticketWith({ agreedSen: undefined });
+  await changeStatus(t.id, "TIDAK_DAPAT_DIBAIKI", techId, t.version);
+  const p = await recordPayment(t.id, techId, { method: "TUNAI", amountSen: 2000, testedInFrontOfCustomer: true });
+  expect(p.warrantyEndsAt).toBeNull();
+});
+
+test("notes", async () => {
+  const t = await ticketWith();
+  await expect(addNote(t.id, techId, "   ")).rejects.toThrow();
+  const n = await addNote(t.id, techId, " Tunggu customer bawa charger ");
+  expect(n.body).toBe("Tunggu customer bawa charger");
+});

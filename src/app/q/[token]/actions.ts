@@ -1,0 +1,31 @@
+"use server";
+import { normalizePhone } from "@/domain/phone";
+import { allowGlobal, BUSY_MESSAGE } from "@/server/public-limiter";
+import { decideQuote, GENERIC_ERROR, QuoteError, verifyQuotePhone } from "@/server/quotes";
+
+const TEN_MIN = 10 * 60_000;
+type Decision = "SETUJU" | "TOLAK" | "NAK_BERCAKAP";
+
+/**
+ * Public action: only QuoteError messages reach the customer.
+ * The phone comes from the signed link param when valid; a typed number is only a fallback.
+ */
+export async function decideQuoteAction(
+  token: string,
+  decision: Decision,
+  input: { signedN: string | null; typedPhone: string; optionId: string | null },
+): Promise<{ ok: true; changed: boolean } | { ok: false; error: string }> {
+  if (!allowGlobal("quote", 60, TEN_MIN)) return { ok: false, error: BUSY_MESSAGE };
+  try {
+    if (!["SETUJU", "TOLAK", "NAK_BERCAKAP"].includes(decision)) throw new QuoteError("Pilihan tidak sah");
+    const t = String(token);
+    const phone = verifyQuotePhone(t, input.signedN) ?? normalizePhone(String(input.typedPhone ?? ""));
+    if (!phone && decision !== "NAK_BERCAKAP") throw new QuoteError("Sila masukkan nombor telefon anda yang sah");
+    const r = await decideQuote(t, decision, phone ?? "", input.optionId ? String(input.optionId) : null);
+    return { ok: true, changed: r.changed };
+  } catch (e) {
+    if (e instanceof QuoteError) return { ok: false, error: e.message };
+    console.error("decideQuoteAction failed", e);
+    return { ok: false, error: GENERIC_ERROR };
+  }
+}

@@ -49,7 +49,7 @@ export function setTicketEventHandler(fn: TicketEventHandler | null): void {
   eventHandler = fn;
 }
 
-async function emit(ticketId: string, e: NotifyEvent): Promise<void> {
+export async function emit(ticketId: string, e: NotifyEvent): Promise<void> {
   if (!eventHandler) return;
   try {
     await eventHandler(ticketId, e);
@@ -58,7 +58,7 @@ async function emit(ticketId: string, e: NotifyEvent): Promise<void> {
   }
 }
 
-function vaultKey(): Buffer {
+export function vaultKey(): Buffer {
   const k = process.env.VAULT_KEY;
   if (!k) throw new Error("VAULT_KEY belum ditetapkan");
   return Buffer.from(k, "base64");
@@ -159,6 +159,8 @@ export async function changeStatus(
     if (!res.ok) throw new Error(res.reason);
 
     const data: Prisma.TicketUpdateManyMutationInput = { status: to, version: { increment: 1 } };
+    // "Customer refused the extra" only matters while the technician decides in DIAGNOSIS.
+    if (to !== "DIAGNOSIS") data.extraRefused = false;
     if (to === "TUNGGU_PART" && extra?.partsEta) data.partsEta = extra.partsEta;
     if (to === "SELESAI" || to === "DIBATALKAN") data.secretSealed = null;
     const { count } = await tx.ticket.updateMany({ where: { id: ticketId, version: expectedVersion }, data });

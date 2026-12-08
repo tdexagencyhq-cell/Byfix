@@ -43,3 +43,11 @@ test("NAK_BERCAKAP on a locked quote is ignored", () => {
   expect(b.quote.decision).toBe("SETUJU");
   expect(b.quote.wantsCall).toBeFalsy();
 });
+
+test("repeated NAK_BERCAKAP is not a change (no re-alert)", () => {
+  const a = applyDecision({ ...fresh }, { decision: "NAK_BERCAKAP", byPhone: "60111", at: new Date(1) });
+  expect(a.changed).toBe(true);
+  const b = applyDecision(a.quote, { decision: "NAK_BERCAKAP", byPhone: "60111", at: new Date(2) });
+  expect(b.changed).toBe(false);
+  expect(b.quote.wantsCall).toBe(true);
+});

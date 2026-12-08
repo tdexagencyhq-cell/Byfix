@@ -5,6 +5,8 @@ import { PatternPad } from "@/components/PatternPad";
 import { SignaturePad } from "@/components/SignaturePad";
 import { ImeiScanner } from "@/components/ImeiScanner";
 import { Card } from "@/components/ui/Card";
+import { Drawer } from "@/components/ui/Drawer";
+import { Modal } from "@/components/ui/Modal";
 import type { DeviceSecret } from "@/domain/password-vault";
 
 export function DevKomponen() {
@@ -20,6 +22,8 @@ export function DevKomponen() {
   const [secret, setSecret] = useState<DeviceSecret | null>(null);
   const [sig, setSig] = useState<string | null>(null);
   const [imei, setImei] = useState("");
+  const [drawer, setDrawer] = useState(false);
+  const [modal, setModal] = useState(false);
 
   return (
     <main className="mx-auto max-w-3xl space-y-6 p-6">
@@ -44,6 +48,18 @@ export function DevKomponen() {
         <ImeiScanner onResult={setImei} />
         <p data-testid="imei">{imei}</p>
       </Card>
+      <Card className="space-y-3">
+        <h2 className="text-lg font-medium">Dialog</h2>
+        <button type="button" onClick={() => setDrawer(true)} className="min-h-11 rounded-lg border border-byfix-border px-4">Buka laci</button>
+        <button type="button" onClick={() => setModal(true)} className="min-h-11 rounded-lg border border-byfix-border px-4">Buka modal</button>
+      </Card>
+      <Drawer open={drawer} onClose={() => setDrawer(false)} title="Laci ujian">
+        <button type="button" className="min-h-11 rounded-lg border border-byfix-border px-4">Satu</button>
+        <button type="button" className="ml-2 min-h-11 rounded-lg border border-byfix-border px-4">Dua</button>
+      </Drawer>
+      <Modal open={modal} onClose={() => setModal(false)} title="Modal ujian">
+        <button type="button" className="min-h-11 rounded-lg border border-byfix-border px-4">Ok</button>
+      </Modal>
     </main>
   );
 }

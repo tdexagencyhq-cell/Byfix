@@ -32,6 +32,8 @@ export function applyDecision(
   if (q.decision !== null) return { changed: false, quote: q };
 
   if (input.decision === "NAK_BERCAKAP") {
+    // Only the false -> true flip counts as a change, so a repeat never re-alerts staff.
+    if (q.wantsCall) return { changed: false, quote: q };
     return { changed: true, quote: { ...q, wantsCall: true } };
   }
 
