@@ -35,6 +35,20 @@ function fmtDate(d: Date): string {
   return new Intl.DateTimeFormat("ms-MY", { timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "long", year: "numeric" }).format(d);
 }
 
+const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif";
+
+function ShopCard() {
+  return (
+    <section className="rounded-lg border border-byfix-border bg-byfix-card p-4 text-sm">
+      <p className="font-semibold">{SHOP.name}</p>
+      <p className="text-byfix-muted">{SHOP.address}</p>
+      <a className="mt-1 inline-block text-byfix-white underline" href={SHOP.phoneLink}>
+        {SHOP.phone}
+      </a>
+    </section>
+  );
+}
+
 function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   return (
     <div className={`flex justify-between py-1 ${strong ? "font-semibold" : ""}`}>
@@ -80,6 +94,18 @@ export default async function Page({ params }: { params: Promise<{ token: string
 
   const now = new Date();
   const cancelled = t.status === "DIBATALKAN";
+  if (cancelled) {
+    return (
+      <main className="mx-auto max-w-md space-y-4 p-4" style={{ fontFamily: FONT }}>
+        <section className="rounded-lg border border-byfix-border bg-byfix-card p-4">
+          <p className="inline-block rounded-full bg-byfix-red px-3 py-1 text-sm font-semibold" data-testid="status">
+            {STATUS_LABEL[t.status]}
+          </p>
+        </section>
+        <ShopCard />
+      </main>
+    );
+  }
   const warrantyExpired = t.warrantyEndsAt !== null && t.warrantyEndsAt.getTime() < now.getTime();
   const showPhotos = !cancelled && !warrantyExpired;
   const storage = getStorage();
@@ -107,9 +133,9 @@ export default async function Page({ params }: { params: Promise<{ token: string
   const showEta = !cancelled && t.status !== "SELESAI" && t.status !== "TIDAK_DAPAT_DIBAIKI";
 
   return (
-    <main className="mx-auto max-w-md space-y-4 p-4" style={{ fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" }}>
+    <main className="mx-auto max-w-md space-y-4 p-4" style={{ fontFamily: FONT }}>
       <section className="rounded-lg border border-byfix-border bg-byfix-card p-4">
-        <p className="text-sm text-byfix-muted">Hai {firstName}</p>
+        {firstName && <p className="text-sm text-byfix-muted">Hai {firstName}</p>}
         <h1 className="mt-1 text-2xl font-bold">{t.number}</h1>
         <p className="text-byfix-muted">
           {t.brand} {t.model}
@@ -201,13 +227,7 @@ export default async function Page({ params }: { params: Promise<{ token: string
         </section>
       )}
 
-      <section className="rounded-lg border border-byfix-border bg-byfix-card p-4 text-sm">
-        <p className="font-semibold">{SHOP.name}</p>
-        <p className="text-byfix-muted">{SHOP.address}</p>
-        <a className="mt-1 inline-block text-byfix-white underline" href={SHOP.phoneLink}>
-          {SHOP.phone}
-        </a>
-      </section>
+      <ShopCard />
     </main>
   );
 }
