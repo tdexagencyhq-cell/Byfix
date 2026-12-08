@@ -400,10 +400,11 @@ e2e: on `/dev/komponen`, upload 3 fixture images where the route is forced to fa
 
 **Interfaces:**
 - Consumes: Tasks 2, 6, 8, 9.
-- Produces: `submitCheckinDraft(form): Promise<{ draftId: string; queueNo: number }>`, `confirmCheckin(draftId: string, staffInput): Promise<{ ticketId: string; number: string }>`.
+- Produces: `submitCheckinDraft(form): Promise<{ draftId: string; queueNo: string }>` (queue number `A001`… daily, Ruling R2), `confirmCheckin(draftId: string, staffInput): Promise<{ ticketId: string; number: string }>`.
+- Produces (OTP, `src/server/otp.ts` + `src/domain/otp.ts`): `interface OtpSender { sendCode(phone: string, code: string): Promise<void> }` with `FakeOtpSender` (Task 12 adds the WhatsApp implementation); `requestOtp(phone: string, now: Date): Promise<{ ok: true } | { ok: false; reason: string }>` — 6 random digits, stored hashed (`OtpCode{id,phone,codeHash,expiresAt,attempts,consumedAt?}`), expires after **5 minutes**, max **3 requests per phone per 15 minutes** (`"Terlalu banyak cubaan, cuba lagi sebentar"`); `verifyOtp(phone: string, code: string, now: Date): Promise<{ ok: true; sessionToken: string } | { ok: false; reason: string }>` — max **5 wrong attempts** per code then invalid (`"Kod tidak sah"`, `"Kod telah tamat tempoh"`); `sessionToken` is a short-lived (15 min) signed token that the check-in page must present to read the customer's profile; `maskName(name: string): string` → `"Ahmad Ali"` → `"A*** A***"`.
 
 **Customer page `/daftar`** (opened from QR at counter or tablet in kiosk mode), steps:
-1. Nombor telefon → if known: "Selamat kembali, {nama}" and fields prefilled; if active ticket exists show `Anda sudah ada repair dalam proses: R-…`.
+1. Nombor telefon → if known, **no personal data is shown until verified**: show only masked greeting `Selamat kembali, A*** A***` (first letter of each word) and button **Hantar kod ke WhatsApp**. A 6-digit code is sent to that number (template `byfix_kod`, Authentication category); after the correct code: fields prefilled, active ticket warning `Anda sudah ada repair dalam proses: R-…`. Without the code (customer's only phone is the broken one): customer fills the form fresh, and the counter staff verifies identity face-to-face and links the draft to the existing customer on `/kaunter/[draftId]` (logged with `audit`, Task 18 — until Task 18 lands, write to a TODO-free `console`-less stub that Task 18 replaces). **No IC photo or IC number is collected.**
 2. Nama, email (pilihan), alamat (pilihan); **Bagaimana anda mengetahui kami** (required if new).
 3. Jenama → Model (from price list, plus "Lain-lain"); Masalah (multi-select: Skrin pecah, Bateri, Tak boleh cas, Masuk air, Tak menyala, Kamera, Speaker/Mic, Butang, Lain-lain); "Macam mana boleh rosak?" (text); "Pernah masuk air?" (Ya/Tidak/Tak pasti).
 4. Nombor alternatif + hubungan (pilihan); "Saya benarkan kerja tambahan sehingga RM ___ tanpa dihubungi" (pilihan).
@@ -412,7 +413,19 @@ e2e: on `/dev/komponen`, upload 3 fixture images where the route is forced to fa
 
 **Counter `/kaunter`:** list of unconsumed drafts (newest first, auto-refresh 10s). `/kaunter/[draftId]`: shows customer answers; staff sets: price item (from `lookupPrices`) or "Selepas diagnosis"; technician (staff with TECHNICIAN); anggaran siap (date+time); warranty 1/3/6; deposit amount + method (Tunai/Kad/QR/Transfer); IMEI (scanner); condition checklist (Skrin, Butang, Kamera depan, Kamera belakang, Face ID/Cap jari, Speaker, Mic, Port cas, Badan/rangka — each OK/Rosak/Tak dapat diuji); **3 BEFORE photos**; submit disabled until 3 photos. On submit → `createTicket` → `onTicketEvent(DITERIMA)` → screen shows ticket number and "Tiket dihantar ke WhatsApp pelanggan".
 
-- [ ] **Step 1:** Write e2e: new customer completes `/daftar` without source → blocked with `Sila pilih bagaimana anda mengetahui kami`; with source → queue screen. Counter opens draft, picks "Apple iPhone 13 · Tukar skrin RM 250.00", uploads 2 photos → `Simpan tiket` disabled; 3rd photo → enabled → ticket `R-YYMM-0001` shown and diagnosis-fee line reads `RM 20.00`. Same phone submits again → returning greeting + active-ticket warning, fee line `RM 10.00`.
+- [ ] **Step 1a: Write failing OTP unit/DB tests**
+
+```ts
+test("mask name", () => expect(maskName("Muhamad Amir Azmi")).toBe("M*** A*** A***"));
+test("code expires after 5 min", async () => { const t0 = new Date(); await requestOtp(p, t0); const code = fakeOtp.last(p);
+  expect((await verifyOtp(p, code, new Date(t0.getTime()+5*60e3+1))).ok).toBe(false); });
+test("4th request in 15 min refused", async () => { for (let i=0;i<3;i++) await requestOtp(p, now); expect((await requestOtp(p, now)).ok).toBe(false); });
+test("6th wrong attempt invalidates even correct code", async () => { await requestOtp(p, now); const code = fakeOtp.last(p);
+  for (let i=0;i<5;i++) await verifyOtp(p, "000000", now); expect((await verifyOtp(p, code, now)).ok).toBe(false); });
+test("profile not readable without session token", async () => await expect(readCheckinProfile(p, null)).rejects.toThrow());
+```
+
+- [ ] **Step 1b:** Write e2e: returning phone on `/daftar` shows `Selamat kembali, A*** A***` and NOT the full name until the code (read from FakeOtpSender via a test-only route) is entered; then the name appears. New customer completes `/daftar` without source → blocked with `Sila pilih bagaimana anda mengetahui kami`; with source → queue screen. Counter opens draft, picks "Apple iPhone 13 · Tukar skrin RM 250.00", uploads 2 photos → `Simpan tiket` disabled; 3rd photo → enabled → ticket `R-YYMM-0001` shown and diagnosis-fee line reads `RM 20.00`. Same phone submits again → returning greeting + active-ticket warning, fee line `RM 10.00`.
 - [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS.
 - [ ] **Step 5:** Commit `feat(checkin): customer self check-in and counter confirmation`.
 
@@ -482,6 +495,7 @@ e2e: tap card on `/papan` → drawer opens, add Nota "Tunggu customer bawa charg
     - `byfix_part_lewat` {no_tiket, link_status}
     - `byfix_siap` {no_tiket, model, baki, link_status}
     - `byfix_selesai` {no_tiket, jumlah, waranti_hingga, link_status, link_review}
+    - `byfix_kod` (**Authentication** category) {kod} — and add `WhatsAppOtpSender implements OtpSender` (Task 10 interface) using it.
   - Links: `link_status = ${PUBLIC_BASE_URL}/t/${statusToken}`, `link_kelulusan = ${PUBLIC_BASE_URL}/q/${quoteToken}?n=${signedRecipient}`.
 
 - [ ] **Step 1: Write failing tests**

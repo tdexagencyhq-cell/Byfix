@@ -90,7 +90,7 @@ Seorang staf boleh pegang lebih daripada satu peranan.
 
 ### 7.1 Check-in (menggantikan borang BSB-P04-F01)
 
-Customer isi sendiri melalui **QR di kaunter / tablet kaunter**. Customer lama: taip nombor telefon → maklumat diisi automatik.
+Customer isi sendiri melalui **QR di kaunter / tablet kaunter**. Customer lama: taip nombor telefon → sistem hantar **kod 6 digit ke WhatsApp** nombor itu → selepas kod betul, nama, sejarah & (Fasa 2) point dipaparkan dan diisi automatik. Tanpa kod hanya sapaan bertopeng (`A*** A***`) dipaparkan — melindungi data daripada orang lain yang menaip nombor tersebut (PDPA). Customer tanpa telefon lain: staf kaunter sahkan secara bersemuka. **Tiada gambar atau nombor IC dikumpul untuk repair** (prinsip data minimum); imbasan IC hanya untuk trade-in (Fasa 3).
 
 | Medan borang lama | Dalam sistem |
 |---|---|
