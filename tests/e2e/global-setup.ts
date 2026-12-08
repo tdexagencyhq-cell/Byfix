@@ -10,6 +10,7 @@ export default async function globalSetup() {
   const prisma = new PrismaClient({ datasourceUrl: E2E_DATABASE_URL });
   try {
     await prisma.$executeRawUnsafe('TRUNCATE TABLE "Staff" CASCADE');
+    await prisma.$executeRawUnsafe('TRUNCATE TABLE "PriceItem"');
     await prisma.staff.create({
       data: {
         name: "Owner",

@@ -97,9 +97,14 @@ model PriceItem {
   brand          String
   model          String
   repairType     String
+  grade          String?
   priceSen       Int
+  costSen        Int?
   warrantyMonths Int
   active         Boolean  @default(true)
+
+  // NOTE: the migration makes this index NULLS NOT DISTINCT so grade=null rows are unique too.
+  @@unique([brand, model, repairType, grade])
 }
 
 model TicketCounter {
