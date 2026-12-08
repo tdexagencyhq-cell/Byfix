@@ -12,7 +12,7 @@ import { formatPhone } from "@/domain/phone";
 import { STATUS_LABEL } from "@/domain/status";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
-import { AfterPhotos, QuoteStaffActions, PasswordReveal, PaymentForm, QuoteForm, StatusPanel, NoteForm } from "./Panels";
+import { AfterPhotos, QuoteStaffActions, PasswordReveal, PaymentForm, QuoteForm, StatusPanel, NoteForm, ResendButton } from "./Panels";
 
 export const dynamic = "force-dynamic";
 
@@ -167,6 +167,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             <li key={n} className={`rounded-lg border bg-byfix-raised p-2 text-sm ${i.failed ? "border-byfix-red" : "border-byfix-border"}`}>
               <span className="block text-xs text-byfix-muted">{dtFmt.format(new Date(i.at))}</span>
               {i.text}
+              {i.messageId && can(staff.roles, "message.resend") && <ResendButton ticketId={t.id} messageId={i.messageId} />}
             </li>
           ))}
         </ul>

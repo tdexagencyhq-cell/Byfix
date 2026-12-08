@@ -57,6 +57,8 @@ export interface TimelineItem {
   text: string;
   /** Failed outbound message: shown in red. */
   failed?: boolean;
+  /** Set on failed messages so the UI can offer "Hantar semula". */
+  messageId?: string;
 }
 
 export async function getTimeline(ticketId: string): Promise<TimelineItem[]> {
@@ -82,6 +84,7 @@ export async function getTimeline(ticketId: string): Promise<TimelineItem[]> {
       at: m.createdAt.toISOString(),
       text: m.status === "FAILED" ? `Mesej gagal dihantar (${m.template})` : `Mesej ${m.template} (${m.status === "SENT" ? "dihantar" : "dalam baris"})`,
       failed: m.status === "FAILED",
+      ...(m.status === "FAILED" && { messageId: m.id }),
     });
   }
   for (const q of quotes) {

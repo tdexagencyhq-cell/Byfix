@@ -4,6 +4,7 @@ import { requireStaff } from "@/server/session";
 import { prisma } from "@/server/db";
 import { GENERIC_ERROR, UserError } from "@/server/errors";
 import { changeStatus } from "@/server/tickets";
+import { resendMessage } from "@/server/notifications";
 import { addAfterPhotos, addNote, createQuote, quotePath, recordPayment, revealPassword, staffDecideQuote, withdrawQuote, type PaymentMethod } from "@/server/quotes";
 import { getTimeline, statusOptions, type StatusOption, type TimelineItem } from "@/server/board";
 import { parsePriceSen } from "@/domain/price";
@@ -180,6 +181,19 @@ export async function withdrawQuoteAction(ticketId: string, quoteId: string, not
     revalidatePath("/papan");
     revalidatePath(`/tiket/${ticketId}`);
     return { ok: true };
+  } catch (e) {
+    return msg(e);
+  }
+}
+
+export async function resendMessageAction(ticketId: string, messageId: string): Promise<{ ok: true; sent: boolean } | Err> {
+  await requireStaff("message.resend");
+  try {
+    const own = await prisma.outboundMessage.findFirst({ where: { id: messageId, ticketId }, select: { id: true } });
+    if (!own) return { ok: false, error: "Mesej tidak dijumpai" };
+    const m = await resendMessage(messageId);
+    revalidatePath(`/tiket/${ticketId}`);
+    return { ok: true, sent: m.status === "SENT" };
   } catch (e) {
     return msg(e);
   }

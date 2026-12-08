@@ -1,0 +1,136 @@
+import type { OutboundMessage, Prisma, Quote } from "@prisma/client";
+import { prisma } from "./db";
+import { UserError } from "./errors";
+import { getWhatsAppClient } from "./whatsapp/client";
+import { buildParams, type TemplateName } from "./whatsapp/templates";
+import { quotePath, ticketCharge } from "./quotes";
+import { recipients, shouldNotify, type NotifyEvent } from "@/domain/notify-policy";
+import { formatRM } from "@/domain/money";
+import { maskPhone } from "@/domain/phone";
+
+const dateFmt = new Intl.DateTimeFormat("ms-MY", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kuala_Lumpur" });
+
+function baseUrl(): string {
+  return (process.env.PUBLIC_BASE_URL ?? "").replace(/\/+$/, "");
+}
+
+/** Never logs the error text or params: they may carry phone numbers, links or codes. */
+function logFailure(template: string, phone: string, err: unknown): void {
+  console.error(`WhatsApp gagal: ${template} -> ${maskPhone(phone)} (${err instanceof Error ? err.name : "Error"})`);
+}
+
+function errorText(err: unknown): string {
+  return (err instanceof Error ? err.message : String(err)).slice(0, 500) || "Ralat tidak diketahui";
+}
+
+/** Pending, customer-facing quote that a kelulusan message should point to. */
+function latestPendingQuote(ticketId: string): Promise<Quote | null> {
+  return prisma.quote.findFirst({
+    where: { ticketId, decision: null, autoApproved: false },
+    orderBy: { sentAt: "desc" },
+  });
+}
+
+type Plan = { template: TemplateName; params: (phone: string) => string[]; after?: () => Promise<void> };
+
+async function plan(ticketId: string, e: NotifyEvent): Promise<Plan | null> {
+  const t = await prisma.ticket.findUnique({ where: { id: ticketId } });
+  if (!t) return null;
+  const device = `${t.brand} ${t.model}`;
+  const linkStatus = `${baseUrl()}/t/${t.statusToken}`;
+  const kelulusan = (q: Quote) => (phone: string) => `${baseUrl()}${quotePath(q.token, phone)}`;
+
+  switch (e.kind) {
+    case "STATUS":
+      switch (e.to) {
+        case "DITERIMA": {
+          const c = await prisma.customer.findUniqueOrThrow({ where: { id: t.customerId } });
+          return { template: "byfix_diterima", params: () => buildParams("byfix_diterima", { nama: c.name, no_tiket: t.number, model: device, anggaran_siap: dateFmt.format(t.etaDone), link_status: linkStatus }) };
+        }
+        case "TUNGGU_PART":
+          return { template: "byfix_tunggu_part", params: () => buildParams("byfix_tunggu_part", { no_tiket: t.number, tarikh_anggaran: t.partsEta ? dateFmt.format(t.partsEta) : "-", link_status: linkStatus }) };
+        case "SIAP_DIAMBIL": {
+          const charge = await ticketCharge(t);
+          return { template: "byfix_siap", params: () => buildParams("byfix_siap", { no_tiket: t.number, model: device, baki: formatRM(charge.balanceSen), link_status: linkStatus }) };
+        }
+        case "SELESAI": {
+          const total = (t.paymentSen ?? 0) + t.depositSen;
+          return {
+            template: "byfix_selesai",
+            params: () => buildParams("byfix_selesai", {
+              no_tiket: t.number,
+              jumlah: formatRM(total),
+              waranti_hingga: t.warrantyEndsAt ? dateFmt.format(t.warrantyEndsAt) : "-",
+              link_status: linkStatus,
+              link_review: process.env.GOOGLE_REVIEW_URL ?? "",
+            }),
+          };
+        }
+        // MENUNGGU_KELULUSAN is sent once, by QUOTE_SENT, which carries the quote link.
+        default:
+          return null;
+      }
+    case "QUOTE_SENT": {
+      const q = await latestPendingQuote(ticketId);
+      if (!q) return null;
+      const link = kelulusan(q);
+      const harga = formatRM((q.baseSen ?? t.agreedSen ?? 0) + q.extraSen);
+      return { template: "byfix_kelulusan", params: (p) => buildParams("byfix_kelulusan", { no_tiket: t.number, model: device, harga_baru: harga, link_kelulusan: link(p) }) };
+    }
+    case "QUOTE_REMINDER": {
+      const q = await latestPendingQuote(ticketId);
+      if (!q || q.remindedAt) return null;
+      const link = kelulusan(q);
+      return {
+        template: "byfix_kelulusan_ingat",
+        params: (p) => buildParams("byfix_kelulusan_ingat", { no_tiket: t.number, link_kelulusan: link(p) }),
+        after: async () => void (await prisma.quote.updateMany({ where: { id: q.id, remindedAt: null }, data: { remindedAt: new Date() } })),
+      };
+    }
+    case "PARTS_LATE":
+      return { template: "byfix_part_lewat", params: () => buildParams("byfix_part_lewat", { no_tiket: t.number, link_status: linkStatus }) };
+  }
+}
+
+async function deliver(msg: OutboundMessage): Promise<OutboundMessage> {
+  try {
+    const r = await getWhatsAppClient().sendTemplate(msg.toPhone, msg.template, "ms", msg.params as string[]);
+    return await prisma.outboundMessage.update({ where: { id: msg.id }, data: { status: "SENT", error: null, waMessageId: r.id } });
+  } catch (err) {
+    logFailure(msg.template, msg.toPhone, err);
+    return prisma.outboundMessage.update({ where: { id: msg.id }, data: { status: "FAILED", error: errorText(err) } });
+  }
+}
+
+/**
+ * Sends the WhatsApp message for a ticket event to the primary and alternate number.
+ * Call only after the status change has committed. Never throws for send failures:
+ * they are saved as FAILED and can be retried with resendMessage.
+ */
+export async function notifyTicketEvent(ticketId: string, e: NotifyEvent): Promise<OutboundMessage[]> {
+  if (!shouldNotify(e)) return [];
+  const p = await plan(ticketId, e);
+  if (!p) return [];
+  const t = await prisma.ticket.findUniqueOrThrow({ where: { id: ticketId }, include: { customer: { select: { phone: true } } } });
+  const out: OutboundMessage[] = [];
+  for (const phone of recipients({ primaryPhone: t.customer.phone, altPhone: t.altPhone })) {
+    const queued = await prisma.outboundMessage.create({
+      data: { ticketId, toPhone: phone, template: p.template, params: p.params(phone) as Prisma.InputJsonValue, status: "QUEUED" },
+    });
+    out.push(await deliver(queued));
+  }
+  if (p.after && out.some((m) => m.status === "SENT")) await p.after();
+  return out;
+}
+
+/** Retries a FAILED message with the same template and params. */
+export async function resendMessage(id: string): Promise<OutboundMessage> {
+  const { count } = await prisma.outboundMessage.updateMany({ where: { id, status: "FAILED" }, data: { status: "QUEUED" } });
+  if (count !== 1) throw new UserError("Hanya mesej yang gagal boleh dihantar semula");
+  return deliver(await prisma.outboundMessage.findUniqueOrThrow({ where: { id } }));
+}
+
+/** For Task 16's job runner: parts ETA has passed. */
+export const notifyPartsLate = (ticketId: string) => notifyTicketEvent(ticketId, { kind: "PARTS_LATE" });
+/** For Task 16's job runner: quote undecided 24h+ (see needsReminder). */
+export const notifyQuoteReminder = (ticketId: string) => notifyTicketEvent(ticketId, { kind: "QUOTE_REMINDER" });

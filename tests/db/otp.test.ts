@@ -73,15 +73,19 @@ test("profile not readable without a valid session token", async () => {
   await expect(readCheckinProfile("60129999999", v.sessionToken)).rejects.toThrow();
 });
 
-test("real sender missing when WA_TOKEN set throws a clear error", () => {
+test("WhatsApp sender is used when WA env vars are set", () => {
   setOtpSender(null);
-  const old = process.env.WA_TOKEN;
+  const old = { t: process.env.WA_TOKEN, id: process.env.WA_PHONE_NUMBER_ID };
   process.env.WA_TOKEN = "x";
+  process.env.WA_PHONE_NUMBER_ID = "123";
   try {
-    expect(() => getOtpSender()).toThrow(/WhatsApp/);
+    expect(getOtpSender().constructor.name).toBe("WhatsAppOtpSender");
   } finally {
-    if (old === undefined) delete process.env.WA_TOKEN;
-    else process.env.WA_TOKEN = old;
+    setOtpSender(null);
+    if (old.t === undefined) delete process.env.WA_TOKEN;
+    else process.env.WA_TOKEN = old.t;
+    if (old.id === undefined) delete process.env.WA_PHONE_NUMBER_ID;
+    else process.env.WA_PHONE_NUMBER_ID = old.id;
   }
 });
 

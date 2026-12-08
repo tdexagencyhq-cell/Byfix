@@ -52,6 +52,7 @@ describe("can", () => {
       "customer.tag": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER"],
       "customer.export": ["OWNER", "MANAGER"],
       "guard.override": ["OWNER", "MANAGER"],
+      "message.resend": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER"],
     };
     const all: Role[] = ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER", "SOCIAL_ADMIN"];
     for (const [action, allowed] of Object.entries(matrix) as [Action, Role[]][]) {

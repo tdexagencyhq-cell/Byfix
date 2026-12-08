@@ -43,17 +43,25 @@ export interface CreateTicketInput {
 }
 
 type TicketEventHandler = (ticketId: string, e: NotifyEvent) => void | Promise<void>;
-let eventHandler: TicketEventHandler | null = null;
+// undefined = default (WhatsApp notifications); null = explicitly none (tests).
+let eventHandler: TicketEventHandler | null | undefined;
 
-/** Registers the notification hook (Task 12). Pass null to clear. */
-export function setTicketEventHandler(fn: TicketEventHandler | null): void {
+const defaultHandler: TicketEventHandler = async (ticketId, e) => {
+  // Lazy import: notifications depends on quotes, which depends on this module.
+  const { notifyTicketEvent } = await import("./notifications");
+  await notifyTicketEvent(ticketId, e);
+};
+
+/** Overrides the notification hook. Pass null to disable, undefined to restore the default. */
+export function setTicketEventHandler(fn: TicketEventHandler | null | undefined): void {
   eventHandler = fn;
 }
 
 export async function emit(ticketId: string, e: NotifyEvent): Promise<void> {
-  if (!eventHandler) return;
+  const handler = eventHandler === undefined ? defaultHandler : eventHandler;
+  if (!handler) return;
   try {
-    await eventHandler(ticketId, e);
+    await handler(ticketId, e);
   } catch (err) {
     console.error("onTicketEvent failed", err);
   }

@@ -1,4 +1,6 @@
 import { prisma } from "./db";
+import { waConfigured } from "./whatsapp/client";
+import { WhatsAppOtpSender } from "./whatsapp/otp-sender";
 import { normalizePhone } from "@/domain/phone";
 import {
   OTP_MAX_ATTEMPTS, OTP_MAX_REQUESTS, OTP_MSG, OTP_REQUEST_WINDOW_MS, OTP_TTL_MS,
@@ -24,14 +26,14 @@ export class FakeOtpSender implements OtpSender {
   }
 }
 
-/** Task 12 registers the WhatsApp sender here. Pass null to clear. */
+/** Overrides the OTP sender (tests). Pass null to restore env-based selection. */
 export function setOtpSender(s: OtpSender | null): void {
   g.__otpSender = s;
 }
 
 export function getOtpSender(): OtpSender {
   if (g.__otpSender) return g.__otpSender;
-  if (process.env.WA_TOKEN) throw new Error("Penghantar OTP WhatsApp belum didaftarkan (Task 12)");
+  if (waConfigured()) return (g.__otpSender = new WhatsAppOtpSender());
   return (g.__otpSender = new FakeOtpSender());
 }
 

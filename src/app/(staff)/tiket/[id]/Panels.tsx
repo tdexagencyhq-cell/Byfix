@@ -17,6 +17,7 @@ import {
   changeStatusAction,
   createQuoteAction,
   recordPaymentAction,
+  resendMessageAction,
   revealPasswordAction,
   staffDecideQuoteAction,
   withdrawQuoteAction,
@@ -293,5 +294,26 @@ export function QuoteStaffActions({ ticketId, quoteId, options }: { ticketId: st
       </div>
       {err(error)}
     </div>
+  );
+}
+
+export function ResendButton({ ticketId, messageId }: { ticketId: string; messageId: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function go() {
+    setBusy(true);
+    setError(null);
+    const r = await resendMessageAction(ticketId, messageId);
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    if (!r.sent) setError("Masih gagal dihantar");
+    router.refresh();
+  }
+  return (
+    <>
+      <Button variant="secondary" className="ml-2 min-h-9 px-3 text-sm" disabled={busy} onClick={go}>Hantar semula</Button>
+      {err(error)}
+    </>
   );
 }
