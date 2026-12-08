@@ -345,6 +345,7 @@ test("search by phone, imei, number", async () => { /* expect each finds the tic
   - `importPriceCsv(csv: string, mapping: { brand: string; model: string; repairType: string; price: string; warrantyMonths?: string }): Promise<{ created: number; updated: number; errors: { row: number; message: string }[] }>` — upsert on (brand, model, repairType); price parsed from `"250"`, `"250.00"`, `"RM250"`, `"RM 1,250.00"`.
   - `lookupPrices(brand: string, model: string): Promise<PriceItem[]>`
   - `listBrands(): Promise<string[]>`, `listModels(brand: string): Promise<string[]>`
+- **Grades & margin (owner decision 8 Dec):** `PriceItem` gains `grade String?` (e.g. `OLED`, `INCELL`; null for repairs with one option such as battery), `costSen Int?` (part cost, visible to OWNER/MANAGER only), and per-item `warrantyMonths`. Unique key becomes (brand, model, repairType, grade). Default warranty when the CSV has no warranty column: grade `OLED` → **3 months**, `INCELL` → **1 month**, otherwise 3 months. `lookupPrices` returns all grades for a repair so the counter can show them side by side. Export `marginSen(item): number | null` (`priceSen - costSen`, null if no cost) in `src/domain/price.ts`. The price page shows cost and margin columns only to OWNER/MANAGER; CSV mapping gains optional `grade` and `cost` columns.
 - Note: the real Niagawan export format is not yet known. The import page lets the owner pick which CSV column is which (mapping UI), so no code change is needed when the file arrives. Missing warranty column → default 3 months **[Claude's call]**, editable per row.
 
 - [ ] **Step 1: Write failing tests**
@@ -355,6 +356,12 @@ test("parses RM formats", async () => {
   expect(r.created).toBe(2); expect((await lookupPrices("Apple","iPhone 13")).find(p=>p.repairType==="Tukar skrin")!.priceSen).toBe(125000);
 });
 test("re-import updates not duplicates", async () => { await importPriceCsv(csv, map); const r = await importPriceCsv(csv2, map); expect(r.updated).toBe(1); });
+test("same repair, two grades, default warranties", async () => {
+  await importPriceCsv("Jenama,Model,Repair,Gred,Harga,Kos\nApple,iPhone 13,Tukar skrin,OLED,650,420\nApple,iPhone 13,Tukar skrin,INCELL,250,120", {...map, grade:"Gred", cost:"Kos"});
+  const items = await lookupPrices("Apple","iPhone 13");
+  expect(items.map(i=>[i.grade,i.warrantyMonths])).toEqual(expect.arrayContaining([["OLED",3],["INCELL",1]]));
+  expect(marginSen(items.find(i=>i.grade==="OLED")!)).toBe(23000);
+});
 test("bad price reported with row number", async () => expect((await importPriceCsv("...\nApple,X,Y,abc", map)).errors[0]).toEqual({ row: 2, message: "Harga tidak sah: abc" }));
 ```
 
@@ -411,6 +418,7 @@ e2e: on `/dev/komponen`, upload 3 fixture images where the route is forced to fa
 5. Password: "Repair ini mungkin perlukan password." Options: Lukis corak / PIN / Saya tak mahu beri (ujian dibuat depan saya semasa ambil). Samsung selected → show Maintenance Mode steps.
 6. **Notis Privasi / Privacy Notice** (BM + English toggle, text in `src/content/notis-privasi.ts` with `NOTICE_VERSION`), checkbox **wajib** "Saya bersetuju data saya diproses untuk servis ini" and checkbox **pilihan** (unticked) "Saya mahu terima promosi Byfix melalui WhatsApp". Then caj diagnosis shown: `Caj diagnosis RM20 (pelanggan baru) / RM10 — dikecualikan jika anda meneruskan repair.`; T&C text from `src/content/terma.ts` (include privacy line "Byfix tidak akan membuka aplikasi, gambar atau mesej peribadi anda."; placeholder clauses marked `// TODO owner: polisi fon tak dituntut, syarat waranti` — owner to supply); tick + signature → submit → screen "Nombor giliran {n}. Sila tunggu di kaunter."
 
+**Grade choice:** when a repair has several grades, the counter shows them side by side (e.g. `OLED · RM 650.00 · Jaminan 3 bulan` vs `Incell · RM 250.00 · Jaminan 1 bulan`); the customer's choice sets agreed price and warranty months; OWNER/MANAGER also see `Margin RM 230.00` per option, other roles never do.
 **Counter `/kaunter`:** list of unconsumed drafts (newest first, auto-refresh 10s). `/kaunter/[draftId]`: shows customer answers; staff sets: price item (from `lookupPrices`) or "Selepas diagnosis"; technician (staff with TECHNICIAN); anggaran siap (date+time); warranty 1/3/6; deposit amount + method (Tunai/Kad/QR/Transfer); IMEI (scanner); condition checklist (Skrin, Butang, Kamera depan, Kamera belakang, Face ID/Cap jari, Speaker, Mic, Port cas, Badan/rangka — each OK/Rosak/Tak dapat diuji); **3 BEFORE photos**; submit disabled until 3 photos. On submit → `createTicket` → `onTicketEvent(DITERIMA)` → screen shows ticket number and "Tiket dihantar ke WhatsApp pelanggan".
 
 - [ ] **Step 1a: Write failing OTP unit/DB tests**
@@ -448,7 +456,7 @@ test("profile not readable without session token", async () => await expect(read
 **Board `/papan`:** columns by status (Diterima, Diagnosis, Menunggu kelulusan, Tunggu part, Sedang baiki, QC, Siap diambil); cards show number, model, technician, ETA; red flag when ETA siap passed, parts ETA passed, quote unanswered ≥24h, or customer "Nak bercakap". Filter "Tiket saya".
 **Ticket drawer:** tapping a board card opens a right-side `Drawer` (no page change) with quick actions **WhatsApp** (opens inbox conversation, Task 13) · **Panggil** (`tel:` primary; menu for alternate) · **Nota** (internal note → `TicketNote{id,ticketId,staffId,body,at}`, add model) · **Tukar status**, plus activity timeline (status events, notes, messages, quotes, overrides). Board filter chips: **Semua · Tiket saya · Lewat** (ETA siap/part passed, quote unanswered ≥24h) **· Nak bercakap**. The full page below opens from the drawer's "Buka penuh" link.
 **Detail `/tiket/[id]`:** customer info + tags, problems, checklist, BEFORE/AFTER photos, status buttons (only legal next states; guard reason shown inline), parts ETA date picker on Tunggu part, "Lihat password" (logged; hidden after 30s), "Kerosakan tambahan" (template chips from `quote-templates.ts`: Bateri kembung, Connector cas rosak, Kesan air pada board, Skrin LCD rosak, Kamera rosak, Lain-lain; price per item; media capture), "Rekod bayaran" on SIAP_DIAMBIL showing breakdown from `finalChargeSen`, timeline of StatusEvents and messages (incl. failed ones, Task 12).
-**Public `/q/[token]`:** photos/video, items, `Harga asal RM… → Harga baru RM…`, buttons **SETUJU RM…**, **TOLAK — teruskan kerja asal sahaja**, **Nak bercakap dengan technician**; asks "Nombor anda" if not obvious (pre-filled from link param `?n=` which is the recipient phone, signed). Already decided → `Keputusan telah dibuat oleh {phone} pada {masa}`.
+**Public `/q/[token]`:** when the technician attaches grade options (from the price list) to a quote, the customer picks one option card (grade, price, warranty) before SETUJU; the chosen grade's price and warranty apply to the ticket. Photos/video, items, `Harga asal RM… → Harga baru RM…`, buttons **SETUJU RM…**, **TOLAK — teruskan kerja asal sahaja**, **Nak bercakap dengan technician**; asks "Nombor anda" if not obvious (pre-filled from link param `?n=` which is the recipient phone, signed). Already decided → `Keputusan telah dibuat oleh {phone} pada {masa}`.
 
 - [ ] **Step 1: Write failing tests**
 

@@ -127,6 +127,8 @@ Byfix ada **senarai harga tetap** untuk kebanyakan repair (model × jenis repair
 
 Untuk kerosakan yang belum diketahui (cth. fon mati total) atau tiada dalam senarai: **[Panggilan Claude]** harga ditanda "Selepas diagnosis"; customer hanya bersetuju dengan caj diagnosis semasa check-in, dan harga repair pertama diluluskan melalui link WhatsApp (§7.4).
 
+**Gred part & jaminan (keputusan owner 8 Dis):** untuk repair skrin, customer boleh pilih gred — **LCD OLED: jaminan 3 bulan** (markup lebih tinggi) atau **LCD Incell: jaminan 1 bulan**. Pilihan dipaparkan sebelah-menyebelah di kaunter dan dalam link kelulusan. Senarai harga menyimpan **kos part** supaya owner/manager nampak margin setiap pilihan; technician & customer tidak nampak kos/margin.
+
 Harga dipersetujui direkod dan ditandatangan semasa check-in. **Kaunter dikunci pada harga sah**: tidak boleh caj lebih tanpa kelulusan (7.4).
 
 ### 7.3 Status & notifikasi
