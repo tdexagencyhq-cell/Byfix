@@ -52,9 +52,11 @@ async function sendAutoReply(conv: Conversation, at: Date): Promise<boolean> {
   const out = await prisma.outboundMessage.create({
     data: { toPhone: conv.phone, template: AUTO_REPLY_TEMPLATE, params: [], status: "QUEUED" },
   });
+  let sentId: string | null = null;
   try {
     const body = await autoReplyBody(conv.phone);
-    const r = await getWhatsAppClient().sendText(conv.phone, body);
+    sentId = (await getWhatsAppClient().sendText(conv.phone, body)).id;
+    const r = { id: sentId };
     await prisma.$transaction([
       prisma.outboundMessage.update({ where: { id: out.id }, data: { status: "SENT", waMessageId: r.id } }),
       prisma.inboxMessage.create({ data: { conversationId: conv.id, direction: "OUT", body, waMessageId: r.id, at: new Date() } }),
@@ -65,8 +67,10 @@ async function sendAutoReply(conv: Conversation, at: Date): Promise<boolean> {
     console.error(`Auto-balas gagal -> ${maskPhone(conv.phone)} (${err instanceof Error ? err.name : "Error"})`);
     const error = (err instanceof Error ? err.message : String(err)).slice(0, 500) || "Ralat tidak diketahui";
     await prisma.outboundMessage.update({ where: { id: out.id }, data: { status: "FAILED", error } }).catch(() => undefined);
-    // Release the guard so the customer's next message can retry (only if nobody re-claimed it since).
-    await prisma.conversation.updateMany({ where: { id: conv.id, lastAutoReplyAt: at }, data: { lastAutoReplyAt: null } }).catch(() => undefined);
+    // Release the guard only if nothing was sent (a DB failure after a successful send must not cause a second reply).
+    if (sentId === null) {
+      await prisma.conversation.updateMany({ where: { id: conv.id, lastAutoReplyAt: at }, data: { lastAutoReplyAt: null } }).catch(() => undefined);
+    }
     return false;
   }
 }
@@ -85,6 +89,7 @@ export async function handleInbound(
   if (!normalized) throw new UserError("Nombor telefon tidak sah");
   const conv = await upsertConversation(normalized);
 
+  let duplicate = false;
   try {
     await prisma.$transaction([
       prisma.inboxMessage.create({ data: { conversationId: conv.id, direction: "IN", body, waMessageId: waMessageId ?? null, at } }),
@@ -94,8 +99,9 @@ export async function handleInbound(
       }),
     ]);
   } catch (e) {
-    if (isUniqueViolation(e)) return { autoReplied: false, duplicate: true };
-    throw e;
+    if (!isUniqueViolation(e)) throw e;
+    // A retry of a partly processed delivery: the steps below are idempotent, so finish them.
+    duplicate = true;
   }
   // lastInboundAt only moves forward (callbacks can arrive out of order).
   await prisma.conversation.updateMany({
@@ -103,7 +109,7 @@ export async function handleInbound(
     data: { lastInboundAt: at },
   });
 
-  if (isShopOpen(at, DEFAULT_HOURS)) return { autoReplied: false };
+  if (isShopOpen(at, DEFAULT_HOURS)) return { autoReplied: false, ...(duplicate && { duplicate }) };
 
   // Atomic guard: only one concurrent caller can move lastAutoReplyAt.
   const claimed = await prisma.conversation.updateMany({
@@ -113,8 +119,8 @@ export async function handleInbound(
     },
     data: { lastAutoReplyAt: at },
   });
-  if (claimed.count !== 1) return { autoReplied: false };
-  return { autoReplied: await sendAutoReply(conv, at) };
+  if (claimed.count !== 1) return { autoReplied: false, ...(duplicate && { duplicate }) };
+  return { autoReplied: await sendAutoReply(conv, at), ...(duplicate && { duplicate }) };
 }
 
 /** Assigns the conversation. Fails if someone else has it, unless `force` (caller must check manager/owner). */
@@ -138,12 +144,16 @@ export async function releaseConversation(id: string, staffId: string, opts: { f
 }
 
 /** Free-text reply, only within 24h of the customer's last message. */
-export async function replyInConversation(id: string, staffId: string, body: string): Promise<InboxMessage> {
+export async function replyInConversation(id: string, staffId: string, body: string, opts: { force?: boolean } = {}): Promise<InboxMessage> {
   const text = body.trim();
   if (!text) throw new UserError("Mesej kosong");
   if (text.length > MAX_REPLY_LENGTH) throw new UserError("Mesej terlalu panjang");
   const conv = await prisma.conversation.findUnique({ where: { id } });
   if (!conv) throw new UserError("Perbualan tidak dijumpai");
+  if (conv.assignedStaffId && conv.assignedStaffId !== staffId && !opts.force) {
+    const other = await prisma.staff.findUnique({ where: { id: conv.assignedStaffId }, select: { name: true } });
+    throw new UserError(`Sedang dijawab oleh ${other?.name ?? "staf lain"}`);
+  }
   if (!conv.lastInboundAt || Date.now() - conv.lastInboundAt.getTime() > REPLY_WINDOW_MS) {
     throw new UserError("Lebih 24 jam — hanya mesej templat dibenarkan");
   }
@@ -154,8 +164,8 @@ export async function replyInConversation(id: string, staffId: string, body: str
     console.error(`Balasan inbox gagal -> ${maskPhone(conv.phone)} (${err instanceof Error ? err.name : "Error"})`);
     throw new UserError("Mesej gagal dihantar, sila cuba lagi");
   }
-  // Replying claims an unassigned conversation (never steals one).
-  await prisma.conversation.updateMany({ where: { id, assignedStaffId: null }, data: { assignedStaffId: staffId } });
+  // Replying claims an unassigned conversation; a forced reply (manager/owner) takes it over.
+  await prisma.conversation.updateMany({ where: opts.force ? { id } : { id, assignedStaffId: null }, data: { assignedStaffId: staffId } });
   const [msg] = await prisma.$transaction([
     prisma.inboxMessage.create({ data: { conversationId: id, direction: "OUT", body: text, waMessageId: waId, staffId } }),
     prisma.conversation.update({ where: { id }, data: { lastMessageAt: new Date() } }),
@@ -169,7 +179,7 @@ export async function sendTicketTemplateInConversation(id: string, staffId: stri
   if (!conv) throw new UserError("Perbualan tidak dijumpai");
   const t = await prisma.ticket.findUnique({ where: { id: ticketId }, include: { customer: { select: { phone: true } } } });
   if (!t || t.customer.phone !== conv.phone) throw new UserError("Tiket bukan milik pelanggan ini");
-  const sent = (await notifyTicketEvent(ticketId, { kind: "STATUS", to: t.status })).filter((m) => m.toPhone === conv.phone);
+  const sent = await notifyTicketEvent(ticketId, { kind: "STATUS", to: t.status }, { onlyPhone: conv.phone });
   if (sent.length === 0) throw new UserError("Tiada templat untuk status tiket ini");
   if (!sent.some((m) => m.status === "SENT")) throw new UserError("Mesej gagal dihantar, sila cuba lagi");
   await prisma.$transaction([

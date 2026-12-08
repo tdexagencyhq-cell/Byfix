@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
 import { prisma } from "@/server/db";
 import { createTicket } from "@/server/tickets";
-import { assignConversation, handleInbound, replyInConversation, applyDeliveryStatus, ensureConversation, markConversationRead, totalUnread } from "@/server/inbox";
+import { assignConversation, handleInbound, replyInConversation, applyDeliveryStatus, ensureConversation, sendTicketTemplateInConversation, markConversationRead, totalUnread } from "@/server/inbox";
 import { FakeWhatsAppClient, setWhatsAppClient } from "@/server/whatsapp/client";
 import { GET, POST } from "@/app/api/whatsapp/webhook/route";
 import { resetDb, makeStaff, validInput } from "./helpers";
@@ -190,4 +190,64 @@ test("logs never contain message bodies or full phones", async () => {
   spy.mockRestore();
   expect(logged).not.toContain("isi-mesej-sulit");
   expect(logged).not.toContain(PHONE);
+});
+
+test("template fallback reaches only the conversation phone, never the alternate number", async () => {
+  const staff = await makeStaff("counter1");
+  const tech = await prisma.staff.create({ data: { name: "t1", username: "t1", passwordHash: "x", roles: ["TECHNICIAN"] } });
+  const t = await createTicket({ ...validInput, assignedTechId: tech.id, agreedSen: 25000, altPhone: "0187654321" }, staff.id);
+  const alt = (await prisma.ticket.findUniqueOrThrow({ where: { id: t.id } })).altPhone!;
+  expect(alt).not.toBe(PHONE);
+  fake.reset();
+  await prisma.outboundMessage.deleteMany();
+  const c = await ensureConversation(PHONE);
+  await sendTicketTemplateInConversation(c.id, staff.id, t.id);
+  expect(fake.calls.map((x) => x.to)).toEqual([PHONE]);
+  expect(await prisma.outboundMessage.count({ where: { toPhone: alt } })).toBe(0);
+});
+
+test("duplicate delivery retry still sets lastInboundAt and auto-replies", async () => {
+  const c = await ensureConversation(PHONE);
+  // first attempt died right after the insert
+  await prisma.inboxMessage.create({ data: { conversationId: c.id, direction: "IN", body: "hai", waMessageId: "wamid.PART", at: fri } });
+  const r = await handleInbound(PHONE, "hai", fri, "wamid.PART");
+  expect(r.duplicate).toBe(true);
+  expect(r.autoReplied).toBe(true);
+  expect((await conv()).lastInboundAt).toEqual(fri);
+  // a further retry changes nothing
+  expect((await handleInbound(PHONE, "hai", fri, "wamid.PART")).autoReplied).toBe(false);
+  expect(fake.texts).toHaveLength(1);
+  expect(await prisma.inboxMessage.count({ where: { direction: "IN" } })).toBe(1);
+});
+
+test("DB failure after a successful auto-reply send keeps the guard", async () => {
+  const c = await ensureConversation(PHONE);
+  await prisma.inboxMessage.create({ data: { conversationId: c.id, direction: "IN", body: "x", waMessageId: "wamid.CLASH", at: mon } });
+  setWhatsAppClient({ sendText: async () => ({ id: "wamid.CLASH" }), sendTemplate: async () => ({ id: "t" }) });
+  expect((await handleInbound(PHONE, "hi", fri)).autoReplied).toBe(false);
+  expect((await conv()).lastAutoReplyAt).not.toBeNull();
+  setWhatsAppClient(fake);
+  expect((await handleInbound(PHONE, "hi?", new Date(fri.getTime() + 60e3))).autoReplied).toBe(false);
+  expect(fake.texts).toHaveLength(0);
+});
+
+test("reply is blocked when assigned to someone else unless forced; replying assigns", async () => {
+  const siti = await prisma.staff.create({ data: { id: "siti", name: "Siti", username: "siti", passwordHash: "x", roles: ["SOCIAL_ADMIN"] } });
+  const mgr = await prisma.staff.create({ data: { id: "mgr", name: "Mgr", username: "mgr", passwordHash: "x", roles: ["MANAGER"] } });
+  await handleInbound(PHONE, "hi", new Date());
+  const c = await conv();
+  await replyInConversation(c.id, siti.id, "satu");
+  expect((await conv()).assignedStaffId).toBe(siti.id);
+  await expect(replyInConversation(c.id, mgr.id, "dua")).rejects.toThrow("Sedang dijawab oleh Siti");
+  expect(fake.texts.some((x) => x.body === "dua")).toBe(false);
+  await replyInConversation(c.id, mgr.id, "dua", { force: true });
+  expect((await conv()).assignedStaffId).toBe(mgr.id);
+});
+
+test("conversation resolves customer by phone when customerId is stale", async () => {
+  const c = await ensureConversation(PHONE);
+  const t = await mkTicket();
+  expect((await conv()).customerId).toBeNull();
+  const found = await prisma.customer.findFirst({ where: c.customerId ? { id: c.customerId } : { phone: c.phone } });
+  expect(found?.id).toBe(t.customerId);
 });

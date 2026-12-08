@@ -109,16 +109,18 @@ async function deliver(msg: OutboundMessage): Promise<OutboundMessage> {
 
 /**
  * Sends the WhatsApp message for a ticket event to the primary and alternate number.
- * Call only after the status change has committed. Never throws for send failures:
+ * `opts.onlyPhone` restricts delivery to that one number. Call only after the status change has committed. Never throws for send failures:
  * they are saved as FAILED and can be retried with resendMessage.
  */
-export async function notifyTicketEvent(ticketId: string, e: NotifyEvent): Promise<OutboundMessage[]> {
+export async function notifyTicketEvent(ticketId: string, e: NotifyEvent, opts: { onlyPhone?: string } = {}): Promise<OutboundMessage[]> {
   if (!shouldNotify(e)) return [];
   const p = await plan(ticketId, e);
   if (!p) return [];
   const t = await prisma.ticket.findUniqueOrThrow({ where: { id: ticketId }, include: { customer: { select: { phone: true } } } });
   const out: OutboundMessage[] = [];
-  for (const phone of recipients({ primaryPhone: t.customer.phone, altPhone: t.altPhone })) {
+  const all = recipients({ primaryPhone: t.customer.phone, altPhone: t.altPhone });
+  // onlyPhone narrows delivery to one of the ticket's own numbers (e.g. the inbox conversation's phone).
+  for (const phone of opts.onlyPhone ? all.filter((x) => x === opts.onlyPhone) : all) {
     const queued = await prisma.outboundMessage.create({
       data: { ticketId, toPhone: phone, template: p.template, params: p.params(phone) as Prisma.InputJsonValue, status: "QUEUED" },
     });

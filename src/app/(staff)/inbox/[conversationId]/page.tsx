@@ -28,7 +28,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
 
   const [messages, customer, tickets, assignee] = await Promise.all([
     prisma.inboxMessage.findMany({ where: { conversationId: conv.id }, orderBy: { at: "asc" }, take: 500 }),
-    conv.customerId ? prisma.customer.findUnique({ where: { id: conv.customerId } }) : null,
+    prisma.customer.findFirst({ where: conv.customerId ? { id: conv.customerId } : { phone: conv.phone } }),
     activeTicketsForPhone(conv.phone),
     conv.assignedStaffId ? prisma.staff.findUnique({ where: { id: conv.assignedStaffId }, select: { name: true } }) : null,
   ]);

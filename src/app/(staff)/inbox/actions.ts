@@ -31,7 +31,7 @@ export async function releaseConversationAction(id: string): Promise<Result> {
 
 export async function replyAction(id: string, body: string): Promise<Result> {
   const s = await requireStaff("inbox.use");
-  return run(async () => void (await replyInConversation(id, s.id, body)));
+  return run(async () => void (await replyInConversation(id, s.id, body, { force: can(s.roles, "guard.override") })));
 }
 
 export async function sendTemplateAction(id: string, ticketId: string): Promise<Result> {

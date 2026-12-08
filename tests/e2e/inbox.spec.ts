@@ -7,12 +7,13 @@ test("pengurus buka inbox dan mulakan perbualan dari nombor pelanggan", async ({
   await page.getByLabel("Kata laluan").fill(E2E_STAFF_PASSWORD);
   await page.getByRole("button", { name: "Log masuk" }).click();
   await page.waitForURL(/\/(ikrar|papan)/);
+  await page.goto("/inbox");
   if (page.url().includes("/ikrar")) {
     await page.getByRole("checkbox").check();
     await page.getByRole("button", { name: "Saya setuju" }).click();
     await expect(page).toHaveURL(/\/papan/);
+    await page.goto("/inbox");
   }
-  await page.goto("/inbox");
   await expect(page.getByRole("heading", { name: "Inbox WhatsApp" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Belum diambil" })).toBeVisible();
 
