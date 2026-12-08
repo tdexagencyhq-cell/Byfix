@@ -82,6 +82,7 @@ model Customer {
   tags        String[]
   createdAt   DateTime @default(now())
   tickets     Ticket[]
+  consents    Consent[]
 }
 
 model CheckinDraft {
@@ -90,6 +91,52 @@ model CheckinDraft {
   payload    Json
   createdAt  DateTime  @default(now())
   consumedAt DateTime?
+}
+
+enum ConsentKind {
+  SERVICE
+  MARKETING
+}
+
+enum ConsentSource {
+  CHECKIN
+  STAFF
+  WHATSAPP_STOP
+}
+
+model OtpCode {
+  id         String    @id @default(cuid())
+  phone      String
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([phone, createdAt])
+}
+
+model Consent {
+  id            String        @id @default(cuid())
+  customerId    String
+  customer      Customer      @relation(fields: [customerId], references: [id])
+  kind          ConsentKind
+  granted       Boolean
+  noticeVersion String
+  source        ConsentSource
+  at            DateTime      @default(now())
+
+  @@index([customerId, kind, at])
+}
+
+model AuditLog {
+  id       String   @id @default(cuid())
+  staffId  String
+  action   String
+  targetId String
+  at       DateTime @default(now())
+
+  @@index([targetId])
 }
 
 model PriceItem {
