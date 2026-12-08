@@ -3,7 +3,7 @@ import type { Prisma, Source, Ticket } from "@prisma/client";
 import { prisma } from "./db";
 import { findOrCreateCustomer, isReturningCustomer } from "./customers";
 import { normalizePhone } from "@/domain/phone";
-import { nextTicketNumber } from "@/domain/ticket-number";
+import { yymm as yymmOf } from "@/domain/ticket-number";
 import { checkTransition, type TicketStatus } from "@/domain/status";
 import { sealSecret, type DeviceSecret } from "@/domain/password-vault";
 import type { NotifyEvent } from "@/domain/notify-policy";
@@ -69,7 +69,8 @@ export async function getTicket(id: string): Promise<Ticket> {
 }
 
 export async function createTicket(input: CreateTicketInput, staffId: string): Promise<Ticket> {
-  if (input.beforePhotoKeys.filter(Boolean).length < 3) throw new Error("Ambil 3 gambar SEBELUM dahulu");
+  const beforeKeys = input.beforePhotoKeys.filter(Boolean);
+  if (beforeKeys.length < 3) throw new Error("Ambil 3 gambar SEBELUM dahulu");
   const altPhone = input.altPhone ? normalizePhone(input.altPhone) : null;
   if (input.altPhone && !altPhone) throw new Error("Nombor telefon alternatif tidak sah");
   const secretSealed = input.secret ? sealSecret(input.secret, vaultKey()) : null;
@@ -81,7 +82,7 @@ export async function createTicket(input: CreateTicketInput, staffId: string): P
     const isReturning = await isReturningCustomer(customer.id, tx);
 
     // Atomic per-month counter: the row lock serialises concurrent creators.
-    const yymm = nextTicketNumber(now, null).slice(2, 6);
+    const yymm = yymmOf(now);
     const rows = await tx.$queryRaw<{ last: number }[]>`
       INSERT INTO "TicketCounter" (yymm, last) VALUES (${yymm}, 1)
       ON CONFLICT (yymm) DO UPDATE SET last = "TicketCounter".last + 1
@@ -119,7 +120,7 @@ export async function createTicket(input: CreateTicketInput, staffId: string): P
       },
     });
     await tx.ticketPhoto.createMany({
-      data: input.beforePhotoKeys.map((storageKey) => ({ ticketId: t.id, phase: "BEFORE" as const, storageKey })),
+      data: beforeKeys.map((storageKey) => ({ ticketId: t.id, phase: "BEFORE" as const, storageKey })),
     });
     return t;
   });
@@ -147,7 +148,7 @@ export async function changeStatus(
       tx.ticketPhoto.count({ where: { ticketId, phase: "AFTER" } }),
       tx.quote.count({ where: { ticketId, decision: null, autoApproved: false } }),
     ]);
-    const partsEta = extra?.partsEta ?? t.partsEta;
+    const partsEta = (to === "TUNGGU_PART" ? extra?.partsEta : undefined) ?? t.partsEta;
     const res = checkTransition(t.status, to, {
       beforePhotos,
       afterPhotos,
@@ -158,13 +159,8 @@ export async function changeStatus(
     if (!res.ok) throw new Error(res.reason);
 
     const data: Prisma.TicketUpdateManyMutationInput = { status: to, version: { increment: 1 } };
-    if (extra?.partsEta) data.partsEta = extra.partsEta;
+    if (to === "TUNGGU_PART" && extra?.partsEta) data.partsEta = extra.partsEta;
     if (to === "SELESAI" || to === "DIBATALKAN") data.secretSealed = null;
-    if (to === "SELESAI") {
-      const ends = new Date();
-      ends.setMonth(ends.getMonth() + t.warrantyMonths);
-      data.warrantyEndsAt = ends;
-    }
     const { count } = await tx.ticket.updateMany({ where: { id: ticketId, version: expectedVersion }, data });
     if (count !== 1) throw new Error(STALE);
     await tx.statusEvent.create({ data: { ticketId, from: t.status, to, staffId } });

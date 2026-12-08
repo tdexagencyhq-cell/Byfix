@@ -12,7 +12,7 @@ async function main() {
     update: { passwordHash },
     create: { name: "Owner", username: "owner", passwordHash, roles: ["OWNER"] },
   });
-  if ((await prisma.priceItem.count()) === 0) {
+  if (process.env.NODE_ENV !== "production" && (await prisma.priceItem.count()) === 0) {
     await prisma.priceItem.createMany({
       data: [
         { brand: "Apple", model: "iPhone 12", repairType: "Tukar skrin", priceSen: 35000, warrantyMonths: 3 },

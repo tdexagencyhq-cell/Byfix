@@ -38,6 +38,12 @@ enum TicketStatus {
   DIBATALKAN
 }
 
+enum QuoteDecision {
+  SETUJU
+  TOLAK
+  NAK_BERCAKAP
+}
+
 enum PhotoPhase {
   BEFORE
   AFTER
@@ -183,7 +189,7 @@ model Quote {
   mediaKeys    String[]
   autoApproved Boolean   @default(false)
   sentAt       DateTime  @default(now())
-  decision     String?
+  decision     QuoteDecision?
   decidedBy    String?
   decidedAt    DateTime?
   wantsCall    Boolean   @default(false)

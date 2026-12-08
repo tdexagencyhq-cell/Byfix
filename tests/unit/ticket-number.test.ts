@@ -23,3 +23,8 @@ test("malformed last number with this month's prefix throws", () => {
   const d = new Date("2026-12-07T10:00:00+08:00");
   expect(() => nextTicketNumber(d, "R-2612-abc")).toThrow();
 });
+
+test("yymm helper uses KL calendar", async () => {
+  const { yymm } = await import("@/domain/ticket-number");
+  expect(yymm(new Date("2026-12-31T20:30:00Z"))).toBe("2701");
+});

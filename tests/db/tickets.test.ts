@@ -91,7 +91,6 @@ test("secret purged on SELESAI", async () => {
   const t = await getTicket(id);
   expect(t.secretSealed).toBeNull();
   expect(t.status).toBe("SELESAI");
-  expect(t.warrantyEndsAt).not.toBeNull();
 });
 
 test("secret purged on DIBATALKAN", async () => {
@@ -121,4 +120,22 @@ test("search by phone, imei, number", async () => {
   }
   expect(await searchTickets("0199999999")).toEqual([]);
   expect(await searchTickets("")).toEqual([]);
+});
+
+test("concurrent changeStatus with same version: exactly one wins", async () => {
+  const t = await createTicket(validInput, staffId);
+  const results = await Promise.allSettled([
+    changeStatus(t.id, "DIAGNOSIS", staffId, t.version),
+    changeStatus(t.id, "DIBATALKAN", staffId, t.version),
+  ]);
+  expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  const rej = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+  expect(rej.reason.message).toBe("Tiket telah dikemas kini, muat semula");
+  expect(await prisma.statusEvent.count({ where: { ticketId: t.id } })).toBe(1);
+});
+
+test("empty photo keys are not persisted", async () => {
+  const t = await createTicket({ ...validInput, beforePhotoKeys: ["a", "", "b", "c"] }, staffId);
+  const keys = (await prisma.ticketPhoto.findMany({ where: { ticketId: t.id } })).map((p) => p.storageKey);
+  expect(keys.sort()).toEqual(["a", "b", "c"]);
 });

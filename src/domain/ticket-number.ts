@@ -4,16 +4,19 @@ const KL_PARTS = new Intl.DateTimeFormat("en-GB", {
   month: "2-digit",
 });
 
+/** "YYMM" in the Asia/Kuala_Lumpur calendar. */
+export function yymm(now: Date): string {
+  const parts = KL_PARTS.formatToParts(now);
+  return parts.find((p) => p.type === "year")!.value + parts.find((p) => p.type === "month")!.value;
+}
+
 /**
  * Next ticket number in the form R-YYMM-NNNN, using the Asia/Kuala_Lumpur calendar month.
  * `lastForMonth` is the most recent ticket number issued; the sequence resets when the month changes
  * (i.e. when `lastForMonth` does not carry this month's prefix).
  */
 export function nextTicketNumber(now: Date, lastForMonth: string | null): string {
-  const parts = KL_PARTS.formatToParts(now);
-  const yy = parts.find((p) => p.type === "year")!.value;
-  const mm = parts.find((p) => p.type === "month")!.value;
-  const prefix = `R-${yy}${mm}-`;
+  const prefix = `R-${yymm(now)}-`;
 
   let seq = 1;
   if (lastForMonth !== null && lastForMonth.startsWith(prefix)) {
