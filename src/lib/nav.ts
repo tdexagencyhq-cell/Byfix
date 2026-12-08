@@ -1,0 +1,28 @@
+import { can, type Action, type Role } from "@/domain/permissions";
+
+export type NavItem = { label: string; href: string; action: Action };
+
+export const NAV_ITEMS: readonly NavItem[] = [
+  { label: "Papan Tiket", href: "/papan", action: "ticket.status" },
+  { label: "Kaunter", href: "/kaunter", action: "checkin.confirm" },
+  { label: "Pelanggan", href: "/pelanggan", action: "customer.view" },
+  { label: "Inbox", href: "/inbox", action: "inbox.use" },
+  { label: "Harga", href: "/harga", action: "price.edit" },
+  { label: "Staf", href: "/staf", action: "staff.manage" },
+];
+
+export function navItemsFor(roles: Role[]): NavItem[] {
+  return NAV_ITEMS.filter((n) => can(roles, n.action));
+}
+
+export function firstNavHref(roles: Role[]): string {
+  return navItemsFor(roles)[0]?.href ?? "/login";
+}
+
+export const ROLE_LABELS: Record<Role, string> = {
+  OWNER: "Pemilik",
+  MANAGER: "Pengurus",
+  TECHNICIAN: "Juruteknik",
+  COUNTER: "Kaunter",
+  SOCIAL_ADMIN: "Pentadbir Sosial",
+};
