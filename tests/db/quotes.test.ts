@@ -7,6 +7,9 @@ import {
   revealPassword,
   recordPayment,
   addNote,
+  staffDecideQuote,
+  withdrawQuote,
+  addAfterPhotos,
   signQuotePhone,
   verifyQuotePhone,
   publicQuoteView,
@@ -199,13 +202,13 @@ test("payment includes approved extras and deposit; sets warranty with month-end
   await expect(recordPayment(t.id, techId, { method: "KAD", amountSen: 28000, testedInFrontOfCustomer: true })).rejects.toThrow();
 });
 
-test("price item warranty beats the ticket field", async () => {
+test("ticket warranty (counter choice) beats price item (R9)", async () => {
   const item = await prisma.priceItem.create({
     data: { brand: "Apple", model: "iPhone 12", repairType: "Tukar skrin", priceSen: 25000, warrantyMonths: 6 },
   });
   const { id } = await readyTicket({ priceItemId: item.id, warrantyMonths: 1 });
   await recordPayment(id, techId, { method: "TUNAI", amountSen: 25000, testedInFrontOfCustomer: true }, new Date("2026-12-08T04:00:00Z"));
-  expect((await getTicket(id)).warrantyEndsAt).toEqual(new Date("2027-06-08T00:00:00+08:00"));
+  expect((await getTicket(id)).warrantyEndsAt).toEqual(new Date("2027-01-08T00:00:00+08:00"));
 });
 
 test("diagnosis-fee only payment when device cannot be repaired: no warranty", async () => {
@@ -220,4 +223,61 @@ test("notes", async () => {
   await expect(addNote(t.id, techId, "   ")).rejects.toThrow();
   const n = await addNote(t.id, techId, " Tunggu customer bawa charger ");
   expect(n.body).toBe("Tunggu customer bawa charger");
+});
+
+test("decision on a ticket that left MENUNGGU_KELULUSAN is refused", async () => {
+  const { t, q } = await quoteNeedingApproval();
+  const cur = await getTicket(t.id);
+  await changeStatus(t.id, "DIAGNOSIS", techId, cur.version);
+  await expect(decideQuote(q.token, "SETUJU", "60111")).rejects.toThrow("Sebut harga ini tidak lagi aktif");
+  await expect(decideQuote(q.token, "NAK_BERCAKAP", "60111")).rejects.toThrow("Sebut harga ini tidak lagi aktif");
+  expect((await prisma.quote.findUniqueOrThrow({ where: { id: q.id } })).decision).toBeNull();
+});
+
+test("staff withdraws quote: ticket can move on and the customer link is dead", async () => {
+  const { t, q } = await quoteNeedingApproval();
+  await expect(withdrawQuote(q.id, techId, "  ")).rejects.toThrow();
+  await withdrawQuote(q.id, techId, "pelanggan batalkan");
+  const cur = await getTicket(t.id);
+  const r = await changeStatus(t.id, "SEDANG_BAIKI", techId, cur.version);
+  expect(r.status).toBe("SEDANG_BAIKI");
+  expect((await decideQuote(q.token, "SETUJU", "60111")).changed).toBe(false);
+  expect(await prisma.auditLog.count({ where: { action: { startsWith: "QUOTE_WITHDRAWN" }, targetId: q.id } })).toBe(1);
+  // withdrawn quote is not billed
+  expect((await prisma.quote.findUniqueOrThrow({ where: { id: q.id } })).decidedBy).toBe(`tarik:${techId}`);
+});
+
+test("staff records a phone decision with a required note, audited", async () => {
+  const { t, q } = await quoteNeedingApproval();
+  await expect(staffDecideQuote(q.id, techId, "SETUJU", " ")).rejects.toThrow("Nota diperlukan");
+  const r = await staffDecideQuote(q.id, techId, "SETUJU", "dipersetujui melalui panggilan");
+  expect(r.changed).toBe(true);
+  expect(r.quote.decidedBy).toBe(`staf:${techId}`);
+  expect((await getTicket(t.id)).status).toBe("SEDANG_BAIKI");
+  expect(await prisma.auditLog.count({ where: { action: { startsWith: "QUOTE_STAFF_SETUJU" }, targetId: q.id } })).toBe(1);
+  expect(await prisma.ticketNote.count({ where: { ticketId: t.id } })).toBe(1);
+  await expect(staffDecideQuote(q.id, techId, "TOLAK", "lagi")).rejects.toThrow();
+});
+
+test("two pending quotes decided concurrently never strand the ticket", async () => {
+  const { t, q } = await quoteNeedingApproval();
+  const q2 = await prisma.quote.create({ data: { ticketId: t.id, token: "second-token-aaaaaaaaaaaa", items: [], extraSen: 100 } });
+  await Promise.all([decideQuote(q.token, "SETUJU", "60111"), decideQuote(q2.token, "SETUJU", "60111")]);
+  expect((await getTicket(t.id)).status).toBe("SEDANG_BAIKI");
+});
+
+test("after photos: status bound, unique, capped, not reusable across tickets", async () => {
+  const t = await ticketWith();
+  await expect(addAfterPhotos(t.id, ["after/2026/12/a1.jpg"])).rejects.toThrow("hanya boleh disimpan");
+  const t2 = await ticketWith({ phone: "012-999 0000" }, "SEDANG_BAIKI");
+  await addAfterPhotos(t2.id, ["after/2026/12/a1.jpg", "after/2026/12/a2.jpg"]);
+  await expect(addAfterPhotos(t2.id, ["after/2026/12/a1.jpg"])).rejects.toThrow("sudah digunakan");
+  await expect(addAfterPhotos(t2.id, ["after/2026/12/d.jpg", "after/2026/12/d.jpg"])).rejects.toThrow("berulang");
+  await expect(addAfterPhotos(t2.id, Array.from({ length: 11 }, (_, i) => `after/2026/12/c${i}.jpg`))).rejects.toThrow("Maksimum");
+});
+
+test("quote media cannot reuse a key already on a quote", async () => {
+  const t = await ticketWith({ autoApproveLimitSen: 100000 });
+  await createQuote(t.id, techId, { items: [{ label: "x", priceSen: 1 }], mediaKeys: ["quote/2026/12/m1.jpg"] });
+  await expect(createQuote(t.id, techId, { items: [{ label: "x", priceSen: 1 }], mediaKeys: ["quote/2026/12/m1.jpg"] })).rejects.toThrow("sudah digunakan");
 });

@@ -12,7 +12,7 @@ import { formatPhone } from "@/domain/phone";
 import { STATUS_LABEL } from "@/domain/status";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
-import { AfterPhotos, PasswordReveal, PaymentForm, QuoteForm, StatusPanel, NoteForm } from "./Panels";
+import { AfterPhotos, QuoteStaffActions, PasswordReveal, PaymentForm, QuoteForm, StatusPanel, NoteForm } from "./Panels";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +20,7 @@ const dtFmt = new Intl.DateTimeFormat("ms-MY", { day: "2-digit", month: "short",
 const dFmt = new Intl.DateTimeFormat("ms-MY", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kuala_Lumpur" });
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  const staff = await requireStaff("ticket.status");
+  const staff = await requireStaff("ticket.view");
   const { id } = await params;
   const t = await prisma.ticket.findUnique({
     where: { id },
@@ -39,7 +39,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const gradeChoices: GradeOption[] = canQuote
     ? (await lookupPrices(t.brand, t.model)).map((p) => ({ id: p.id, repairType: p.repairType, grade: p.grade, priceSen: p.priceSen, warrantyMonths: p.warrantyMonths }))
     : [];
-  const canPay = (t.status === "SIAP_DIAMBIL" || t.status === "TIDAK_DAPAT_DIBAIKI") && t.paymentSen === null;
+  const canPay = can(staff.roles, "payment.record") && (t.status === "SIAP_DIAMBIL" || t.status === "TIDAK_DAPAT_DIBAIKI") && t.paymentSen === null;
   const charge = canPay ? await ticketCharge(t) : null;
   const canReveal = canViewPassword(staff, t) && t.secretSealed !== null;
   const checklist = (t.checklist ?? {}) as Record<string, unknown>;
@@ -73,7 +73,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
 
         <Card>
           <h2 className="mb-2 text-lg font-semibold">Status</h2>
-          <StatusPanel ticketId={t.id} version={t.version} options={options} />
+          {can(staff.roles, "ticket.status") ? <StatusPanel ticketId={t.id} version={t.version} options={options} /> : <p className="text-byfix-muted">Anda tidak boleh menukar status</p>}
         </Card>
       </div>
 
@@ -93,7 +93,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             <img key={u} src={u} alt="Gambar selepas" className="h-24 w-24 rounded-lg border border-byfix-border object-cover" />
           ))}
         </div>
-        {["SEDANG_BAIKI", "QC", "SIAP_DIAMBIL"].includes(t.status) && <AfterPhotos ticketId={t.id} />}
+        {can(staff.roles, "ticket.status") && ["SEDANG_BAIKI", "QC", "SIAP_DIAMBIL"].includes(t.status) && <AfterPhotos ticketId={t.id} />}
       </Card>
 
       {t.quotes.length > 0 && (
@@ -109,10 +109,21 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                   </Badge>
                   {q.wantsCall && !q.decision && <Badge tone="red" className="ml-1">Nak bercakap</Badge>}
                 </p>
+                {q.decidedBy?.startsWith("tarik:") && <p className="text-sm text-byfix-muted">Ditarik balik oleh staf</p>}
+                {q.decidedBy?.startsWith("staf:") && <p className="text-sm text-byfix-muted">Direkod oleh staf bagi pihak pelanggan</p>}
                 {!q.autoApproved && !q.decision && (
-                  <p className="text-sm text-byfix-muted">
-                    Pautan pelanggan: <Link href={quotePath(q.token, t.customer.phone)} className="underline">{`/q/${q.token.slice(0, 6)}…`}</Link>
-                  </p>
+                  <>
+                    <p className="text-sm text-byfix-muted">
+                      Pautan pelanggan: <Link href={quotePath(q.token, t.customer.phone)} className="underline">{`/q/${q.token.slice(0, 6)}…`}</Link>
+                    </p>
+                    {can(staff.roles, "ticket.quote") && (
+                      <QuoteStaffActions
+                        ticketId={t.id}
+                        quoteId={q.id}
+                        options={((q.gradeOptions as GradeOption[] | null) ?? []).map((o) => ({ id: o.id, label: `${o.grade ?? o.repairType} ${formatRM(o.priceSen)}` }))}
+                      />
+                    )}
+                  </>
                 )}
               </li>
             ))}

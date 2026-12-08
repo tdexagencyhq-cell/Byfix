@@ -11,6 +11,10 @@ describe("canViewPassword", () => {
     expect(canViewPassword(tech, { assignedTechId: null, status: "DIAGNOSIS" })).toBe(false);
   });
 
+  test("counter never reveals the password", () => {
+    expect(canViewPassword({ id: "c1", roles: ["COUNTER"] }, { assignedTechId: "c1", status: "DIAGNOSIS" })).toBe(false);
+  });
+
   test("owner/manager/social admin cannot view even if assigned", () => {
     const t = { assignedTechId: "t1", status: "DIAGNOSIS" } as const;
     expect(canViewPassword({ id: "t1", roles: ["OWNER"] }, t)).toBe(false);
@@ -37,7 +41,9 @@ describe("can", () => {
   test("matrix", () => {
     const matrix: Record<Action, Role[]> = {
       "checkin.confirm": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER"],
+      "ticket.view": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER"],
       "ticket.status": ["OWNER", "MANAGER", "TECHNICIAN"],
+      "payment.record": ["OWNER", "MANAGER", "COUNTER", "TECHNICIAN"],
       "ticket.quote": ["OWNER", "MANAGER", "TECHNICIAN"],
       "inbox.use": ["OWNER", "MANAGER", "SOCIAL_ADMIN"],
       "price.edit": ["OWNER"],

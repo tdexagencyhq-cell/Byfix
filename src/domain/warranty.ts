@@ -19,11 +19,11 @@ export function warrantyEndsAt(paidAt: Date, months: number): Date {
   return new Date(Date.UTC(year, month0, day) - KL_OFFSET_MS);
 }
 
-/** Chosen quote grade, then price item, then ticket field, then the default. */
+/** Chosen quote grade, then the ticket field (the counter's agreed choice), then price item, then the default. */
 export function pickWarrantyMonths(opts: {
   chosenGradeMonths?: number | null;
   priceItemMonths?: number | null;
   ticketMonths?: number | null;
 }): number {
-  return opts.chosenGradeMonths ?? opts.priceItemMonths ?? opts.ticketMonths ?? DEFAULT_WARRANTY_MONTHS;
+  return opts.chosenGradeMonths ?? opts.ticketMonths ?? opts.priceItemMonths ?? DEFAULT_WARRANTY_MONTHS;
 }

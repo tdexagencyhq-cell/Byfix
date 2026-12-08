@@ -29,3 +29,10 @@ export function formatPhone(n: string): string {
   }
   return `${national.slice(0, 3)}-${national.slice(3, 6)} ${national.slice(6)}`;
 }
+
+/** Public-page form: "012-*** 6789". Anything that is not a normalized number is fully masked. */
+export function maskPhone(n: string): string {
+  if (!/^60\d{9,11}$/.test(n)) return "***";
+  const national = `0${n.slice(2)}`;
+  return `${national.slice(0, 3)}-*** ${national.slice(-4)}`;
+}

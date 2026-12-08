@@ -15,7 +15,9 @@ export async function decideQuoteAction(
   decision: Decision,
   input: { signedN: string | null; typedPhone: string; optionId: string | null },
 ): Promise<{ ok: true; changed: boolean } | { ok: false; error: string }> {
-  if (!allowGlobal("quote", 60, TEN_MIN)) return { ok: false, error: BUSY_MESSAGE };
+  // Malformed tokens are rejected before any limiter bucket or DB access.
+  if (typeof token !== "string" || !/^[A-Za-z0-9_-]{20,64}$/.test(token)) return { ok: false, error: "Pautan tidak sah" };
+  if (!allowGlobal(`quote:${token}`, 10, TEN_MIN) || !allowGlobal("quote", 600, TEN_MIN)) return { ok: false, error: BUSY_MESSAGE };
   try {
     if (!["SETUJU", "TOLAK", "NAK_BERCAKAP"].includes(decision)) throw new QuoteError("Pilihan tidak sah");
     const t = String(token);

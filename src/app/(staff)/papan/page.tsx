@@ -5,7 +5,7 @@ import { BoardClient } from "./BoardClient";
 export const dynamic = "force-dynamic";
 
 export default async function Page() {
-  const staff = await requireStaff("ticket.status");
+  const staff = await requireStaff("ticket.view");
   const cards = await getBoard();
   return (
     <main>

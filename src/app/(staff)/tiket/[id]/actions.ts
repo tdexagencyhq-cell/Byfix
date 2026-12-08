@@ -2,15 +2,21 @@
 import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/server/session";
 import { prisma } from "@/server/db";
+import { GENERIC_ERROR, UserError } from "@/server/errors";
 import { changeStatus } from "@/server/tickets";
-import { addAfterPhotos, addNote, createQuote, quotePath, recordPayment, revealPassword, type PaymentMethod } from "@/server/quotes";
+import { addAfterPhotos, addNote, createQuote, quotePath, recordPayment, revealPassword, staffDecideQuote, withdrawQuote, type PaymentMethod } from "@/server/quotes";
 import { getTimeline, statusOptions, type StatusOption, type TimelineItem } from "@/server/board";
 import { parsePriceSen } from "@/domain/price";
 import { STATUS_LABEL, type TicketStatus } from "@/domain/status";
 import type { DeviceSecret } from "@/domain/password-vault";
 
 type Err = { ok: false; error: string };
-const msg = (e: unknown, fallback: string): Err => ({ ok: false, error: e instanceof Error ? e.message : fallback });
+/** Only known domain messages reach the UI; anything else is logged and hidden. */
+const msg = (e: unknown): Err => {
+  if (e instanceof UserError) return { ok: false, error: e.message };
+  console.error("staff action failed", e);
+  return { ok: false, error: GENERIC_ERROR };
+};
 
 export interface DrawerData {
   id: string;
@@ -26,7 +32,7 @@ export interface DrawerData {
 }
 
 export async function loadDrawerAction(ticketId: string): Promise<{ ok: true; data: DrawerData } | Err> {
-  await requireStaff("ticket.status");
+  await requireStaff("ticket.view");
   const t = await prisma.ticket.findUnique({ where: { id: ticketId }, include: { customer: true } });
   if (!t) return { ok: false, error: "Tiket tidak dijumpai" };
   return {
@@ -47,13 +53,13 @@ export async function loadDrawerAction(ticketId: string): Promise<{ ok: true; da
 }
 
 export async function addNoteAction(ticketId: string, body: string): Promise<{ ok: true } | Err> {
-  const staff = await requireStaff("ticket.status");
+  const staff = await requireStaff("ticket.view");
   try {
     await addNote(ticketId, staff.id, String(body));
     revalidatePath(`/tiket/${ticketId}`);
     return { ok: true };
   } catch (e) {
-    return msg(e, "Gagal menyimpan nota");
+    return msg(e);
   }
 }
 
@@ -75,7 +81,7 @@ export async function changeStatusAction(
     revalidatePath(`/tiket/${ticketId}`);
     return { ok: true };
   } catch (e) {
-    return msg(e, "Gagal menukar status");
+    return msg(e);
   }
 }
 
@@ -96,16 +102,17 @@ export async function createQuoteAction(
     const c = await prisma.ticket.findUniqueOrThrow({ where: { id: ticketId }, select: { customer: { select: { phone: true } } } });
     return { ok: true, path: quotePath(q.token, c.customer.phone) };
   } catch (e) {
-    return msg(e, "Gagal menghantar sebut harga");
+    return msg(e);
   }
 }
 
 export async function revealPasswordAction(ticketId: string): Promise<{ ok: true; secret: DeviceSecret } | Err> {
-  const staff = await requireStaff("ticket.status");
+  // canViewPassword (assigned TECHNICIAN only) is enforced inside revealPassword.
+  const staff = await requireStaff("ticket.view");
   try {
     return { ok: true, secret: await revealPassword(ticketId, staff.id) };
   } catch (e) {
-    return msg(e, "Gagal membuka password");
+    return msg(e);
   }
 }
 
@@ -113,7 +120,7 @@ export async function recordPaymentAction(
   ticketId: string,
   input: { method: PaymentMethod; amountRm: string; testedInFrontOfCustomer: boolean },
 ): Promise<{ ok: true } | Err> {
-  const staff = await requireStaff("ticket.status");
+  const staff = await requireStaff("payment.record");
   try {
     const raw = input.amountRm.trim();
     // Refunds (negative balance) are typed with a leading minus.
@@ -129,7 +136,7 @@ export async function recordPaymentAction(
     revalidatePath(`/tiket/${ticketId}`);
     return { ok: true };
   } catch (e) {
-    return msg(e, "Gagal merekod bayaran");
+    return msg(e);
   }
 }
 
@@ -140,6 +147,40 @@ export async function addAfterPhotosAction(ticketId: string, keys: string[]): Pr
     revalidatePath(`/tiket/${ticketId}`);
     return { ok: true };
   } catch (e) {
-    return msg(e, "Gagal menyimpan gambar");
+    return msg(e);
+  }
+}
+
+export async function staffDecideQuoteAction(
+  ticketId: string,
+  quoteId: string,
+  decision: "SETUJU" | "TOLAK",
+  note: string,
+  optionId: string | null,
+): Promise<{ ok: true } | Err> {
+  const staff = await requireStaff("ticket.quote");
+  try {
+    const q = await prisma.quote.findUnique({ where: { id: String(quoteId) }, select: { ticketId: true } });
+    if (!q || q.ticketId !== ticketId) return { ok: false, error: "Sebut harga tidak dijumpai" };
+    await staffDecideQuote(quoteId, staff.id, decision, String(note), optionId);
+    revalidatePath("/papan");
+    revalidatePath(`/tiket/${ticketId}`);
+    return { ok: true };
+  } catch (e) {
+    return msg(e);
+  }
+}
+
+export async function withdrawQuoteAction(ticketId: string, quoteId: string, note: string): Promise<{ ok: true } | Err> {
+  const staff = await requireStaff("ticket.quote");
+  try {
+    const q = await prisma.quote.findUnique({ where: { id: String(quoteId) }, select: { ticketId: true } });
+    if (!q || q.ticketId !== ticketId) return { ok: false, error: "Sebut harga tidak dijumpai" };
+    await withdrawQuote(quoteId, staff.id, String(note));
+    revalidatePath("/papan");
+    revalidatePath(`/tiket/${ticketId}`);
+    return { ok: true };
+  } catch (e) {
+    return msg(e);
   }
 }

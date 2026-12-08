@@ -12,6 +12,7 @@ const PNG = Buffer.from(
 const db = new PrismaClient({ datasourceUrl: E2E_DATABASE_URL });
 let main = "";
 let fresh = "";
+let waiting = "";
 let mainToken = "";
 
 async function login(page: Page, username: string, password: string) {
@@ -64,6 +65,7 @@ test.beforeAll(async () => {
   const t3 = await makeTicket(3, tech.id);
   main = t1.id;
   fresh = t3.id;
+  waiting = (await makeTicket(4, tech.id, { status: "MENUNGGU_KELULUSAN" })).id;
 });
 test.afterAll(() => db.$disconnect());
 
@@ -149,14 +151,14 @@ test("aliran tiket: sebut harga, kelulusan pelanggan, QC, bayaran, selesai", asy
   await cust.getByRole("button", { name: /^SETUJU/ }).click();
   await expect(cust.getByText("Anda telah bersetuju")).toBeVisible();
   await cust.reload();
-  await expect(cust.getByText(/Keputusan telah dibuat oleh 012-345 6789/)).toBeVisible();
+  await expect(cust.getByText(/Keputusan telah dibuat oleh 012-\*\*\* 6789/)).toBeVisible();
   await ctx.close();
   expect((await db.ticket.findUniqueOrThrow({ where: { id: main } })).status).toBe("SEDANG_BAIKI");
 
   // forged ?n= is ignored: the page asks for the number again
   const ctx2 = await browser.newContext();
   const forged = await ctx2.newPage();
-  await forged.goto(`/q/${(await db.quote.create({ data: { ticketId: fresh, token: "forge-test-token", items: [], extraSen: 100 } })).token}?n=60111111111.badsig`);
+  await forged.goto(`/q/${(await db.quote.create({ data: { ticketId: waiting, token: "forge-test-token-aaaaaaaa", items: [], extraSen: 100 } })).token}?n=60111111111.badsig`);
   await expect(forged.getByLabel("Nombor anda")).toBeVisible();
   await ctx2.close();
 
@@ -189,4 +191,35 @@ test("aliran tiket: sebut harga, kelulusan pelanggan, QC, bayaran, selesai", asy
   expect(t.status).toBe("SELESAI");
   expect(t.secretSealed).toBeNull();
   expect(t.warrantyEndsAt).not.toBeNull();
+});
+
+test("sebut harga tertunggak: staf rekod keputusan; pautan lama tidak aktif; kaunter tiada password", async ({ page, browser }) => {
+  await login(page, "teknik1", E2E_STAFF_PASSWORD);
+  await page.goto(`/tiket/${fresh}`);
+  await page.getByRole("button", { name: "Diagnosis" }).click();
+  await expect(page.getByRole("button", { name: "Lihat password" })).toBeVisible();
+  await page.getByRole("button", { name: "Kamera rosak" }).click();
+  await page.getByLabel("Harga 1 (RM)").fill("50");
+  await page.getByRole("button", { name: "Hantar sebut harga" }).click();
+  await expect(page.getByText("Sebut harga dihantar")).toBeVisible();
+  const q = await db.quote.findFirstOrThrow({ where: { ticketId: fresh, token: { not: "forge-test-token-aaaaaaaa" } } });
+  await page.reload();
+  await page.getByLabel(/^Nota \(wajib\)/).fill("pelanggan tarik balik melalui panggilan");
+  await page.getByRole("button", { name: "Tarik balik sebut harga" }).click();
+  await expect(page.getByText("Ditarik balik oleh staf", { exact: true })).toBeVisible();
+
+  const ctx = await browser.newContext();
+  const cust = await ctx.newPage();
+  await cust.goto(`/q/${q.token}`);
+  await expect(cust.getByText("Sebut harga ini tidak lagi aktif")).toBeVisible();
+  await ctx.close();
+
+  // counter may open the ticket but never sees the password
+  const cctx = await browser.newContext();
+  const counter = await cctx.newPage();
+  await login(counter, "kaunter1", E2E_STAFF_PASSWORD);
+  await counter.goto(`/tiket/${fresh}`);
+  await expect(counter.getByRole("heading", { name: "R-2612-903" })).toBeVisible();
+  await expect(counter.getByRole("button", { name: "Lihat password" })).toHaveCount(0);
+  await cctx.close();
 });

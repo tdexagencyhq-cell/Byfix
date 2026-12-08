@@ -18,6 +18,8 @@ import {
   createQuoteAction,
   recordPaymentAction,
   revealPasswordAction,
+  staffDecideQuoteAction,
+  withdrawQuoteAction,
 } from "./actions";
 
 const err = (m: string | null) => (m ? <p role="alert" className="mt-2 text-byfix-red">{m}</p> : null);
@@ -252,6 +254,43 @@ export function PaymentForm({ ticketId, balanceSen, needsTest }: { ticketId: str
         Fon telah diuji di depan pelanggan{needsTest ? " (wajib)" : ""}
       </label>
       <Button disabled={busy} onClick={save}>Rekod bayaran</Button>
+      {err(error)}
+    </div>
+  );
+}
+
+export function QuoteStaffActions({ ticketId, quoteId, options }: { ticketId: string; quoteId: string; options: { id: string; label: string }[] }) {
+  const router = useRouter();
+  const [note, setNote] = useState("");
+  const [optionId, setOptionId] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function run(fn: () => ReturnType<typeof withdrawQuoteAction>) {
+    setBusy(true);
+    setError(null);
+    const r = await fn();
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    router.refresh();
+  }
+  return (
+    <div className="mt-2 space-y-2 rounded-lg border border-byfix-border p-3">
+      <Input label="Nota (wajib), cth: dipersetujui melalui panggilan" value={note} onChange={(e) => setNote(e.target.value)} />
+      {options.length > 0 && (
+        <label className="block text-sm text-byfix-muted">
+          Pilihan pelanggan (untuk SETUJU)
+          <select value={optionId} onChange={(e) => setOptionId(e.target.value)} className="mt-1 block min-h-11 w-full rounded-lg border border-byfix-border bg-byfix-raised px-3 text-base text-byfix-white">
+            <option value="">Pilih…</option>
+            {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+          </select>
+        </label>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={busy || !note.trim()} onClick={() => run(() => staffDecideQuoteAction(ticketId, quoteId, "SETUJU", note, optionId || null))}>Rekod SETUJU</Button>
+        <Button variant="secondary" disabled={busy || !note.trim()} onClick={() => run(() => staffDecideQuoteAction(ticketId, quoteId, "TOLAK", note, null))}>Rekod TOLAK</Button>
+        <Button variant="secondary" disabled={busy || !note.trim()} onClick={() => run(() => withdrawQuoteAction(ticketId, quoteId, note))}>Tarik balik sebut harga</Button>
+      </div>
       {err(error)}
     </div>
   );

@@ -89,7 +89,13 @@ export async function getTimeline(ticketId: string): Promise<TimelineItem[]> {
     if (q.wantsCallAt) items.push({ kind: "QUOTE", at: q.wantsCallAt.toISOString(), text: "Pelanggan nak bercakap dengan technician" });
     if (q.decision && q.decidedAt && !q.autoApproved) {
       const d = q.decision === "SETUJU" ? "SETUJU" : "TOLAK";
-      items.push({ kind: "QUOTE", at: q.decidedAt.toISOString(), text: `Pelanggan ${d}${q.chosenGrade ? ` (${q.chosenGrade})` : ""}` });
+      const by = q.decidedBy ?? "";
+      const text = by.startsWith("tarik:")
+        ? "Sebut harga ditarik balik oleh staf"
+        : by.startsWith("staf:")
+          ? `Staf merekod keputusan pelanggan: ${d}${q.chosenGrade ? ` (${q.chosenGrade})` : ""}`
+          : `Pelanggan ${d}${q.chosenGrade ? ` (${q.chosenGrade})` : ""}`;
+      items.push({ kind: "QUOTE", at: q.decidedAt.toISOString(), text });
     }
   }
   for (const a of access) items.push({ kind: "PASSWORD", at: a.at.toISOString(), text: `${who(a.staffId)} melihat password` });

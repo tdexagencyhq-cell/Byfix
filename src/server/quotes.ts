@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Prisma, Quote, QuoteDecision, Ticket } from "@prisma/client";
 import { prisma } from "./db";
+import { UserError, GENERIC_ERROR } from "./errors";
 import { audit } from "./audit";
 import { emit, vaultKey } from "./tickets";
 import { hmac, hmacEquals } from "./hmac";
@@ -15,10 +16,12 @@ import { formatRM } from "@/domain/money";
 import type { Role } from "@/domain/permissions";
 
 /** Messages that are safe to show a customer. Anything else is logged and hidden. */
-export class QuoteError extends Error {
+export class QuoteError extends UserError {
   readonly isQuoteError = true;
 }
-export const GENERIC_ERROR = "Ralat, sila cuba lagi";
+export { GENERIC_ERROR };
+const INACTIVE = "Sebut harga ini tidak lagi aktif";
+const MAX_KEYS = 10;
 
 export interface GradeOption {
   id: string;
@@ -38,7 +41,19 @@ const AFTER_KEY = /^after\/[A-Za-z0-9_./-]+$/;
 const CUSTOMER = "pelanggan";
 
 export function assertAfterKeys(keys: string[]): void {
-  if (keys.some((k) => !AFTER_KEY.test(k) || k.includes(".."))) throw new Error("Kunci gambar tidak sah");
+  if (keys.some((k) => !AFTER_KEY.test(k) || k.includes(".."))) throw new UserError("Kunci gambar tidak sah");
+}
+
+/** Keys must be unique, capped, and not already attached to any ticket photo or quote. */
+async function assertFreshKeys(keys: string[]): Promise<void> {
+  if (new Set(keys).size !== keys.length) throw new UserError("Gambar berulang");
+  if (keys.length > MAX_KEYS) throw new UserError(`Maksimum ${MAX_KEYS} gambar`);
+  if (keys.length === 0) return;
+  const [photo, quote] = await Promise.all([
+    prisma.ticketPhoto.findFirst({ where: { storageKey: { in: keys } }, select: { id: true } }),
+    prisma.quote.findFirst({ where: { mediaKeys: { hasSome: keys } }, select: { id: true } }),
+  ]);
+  if (photo || quote) throw new UserError("Gambar sudah digunakan pada tiket lain");
 }
 
 // ---- signed ?n= param ------------------------------------------------------------------
@@ -76,16 +91,17 @@ export async function createQuote(
   input: { items: QuoteItem[]; mediaKeys: string[]; gradeOptionIds?: string[] },
 ): Promise<Quote> {
   const items = input.items.map((i) => ({ label: i.label.trim(), priceSen: i.priceSen }));
-  if (items.length === 0) throw new Error("Tambah sekurang-kurangnya satu kerosakan");
+  if (items.length === 0) throw new UserError("Tambah sekurang-kurangnya satu kerosakan");
   if (items.some((i) => !i.label || !Number.isInteger(i.priceSen) || i.priceSen < 0)) {
-    throw new Error("Butiran kerosakan atau harga tidak sah");
+    throw new UserError("Butiran kerosakan atau harga tidak sah");
   }
-  if (input.mediaKeys.some((k) => !QUOTE_KEY.test(k) || k.includes(".."))) throw new Error("Kunci gambar tidak sah");
+  if (input.mediaKeys.some((k) => !QUOTE_KEY.test(k) || k.includes(".."))) throw new UserError("Kunci gambar tidak sah");
 
+  await assertFreshKeys(input.mediaKeys);
   const ticket = await prisma.ticket.findUnique({ where: { id: ticketId } });
-  if (!ticket) throw new Error("Tiket tidak dijumpai");
+  if (!ticket) throw new UserError("Tiket tidak dijumpai");
   if (!QUOTE_STATUSES.includes(ticket.status)) {
-    throw new Error("Kerosakan tambahan hanya boleh ditambah semasa Diagnosis, Sedang baiki atau Tunggu part");
+    throw new UserError("Kerosakan tambahan hanya boleh ditambah semasa Diagnosis, Sedang baiki atau Tunggu part");
   }
 
   let options: GradeOption[] = [];
@@ -93,7 +109,7 @@ export async function createQuote(
     const found = await prisma.priceItem.findMany({
       where: { id: { in: input.gradeOptionIds }, brand: ticket.brand, model: ticket.model, active: true },
     });
-    if (found.length !== new Set(input.gradeOptionIds).size) throw new Error("Pilihan gred tidak sah untuk peranti ini");
+    if (found.length !== new Set(input.gradeOptionIds).size) throw new UserError("Pilihan gred tidak sah untuk peranti ini");
     // Cost is deliberately not copied: the snapshot is shown to the customer.
     options = found.map((p) => ({
       id: p.id,
@@ -125,14 +141,14 @@ export async function createQuote(
 
   if (!needsCustomer) return prisma.quote.create({ data });
 
-  if (!nextStatuses(ticket.status).includes("MENUNGGU_KELULUSAN")) throw new Error("Perubahan status tidak dibenarkan");
+  if (!nextStatuses(ticket.status).includes("MENUNGGU_KELULUSAN")) throw new UserError("Perubahan status tidak dibenarkan");
   const quote = await prisma.$transaction(async (tx) => {
     const q = await tx.quote.create({ data });
     const { count } = await tx.ticket.updateMany({
       where: { id: ticketId, version: ticket.version },
       data: { status: "MENUNGGU_KELULUSAN", version: { increment: 1 }, extraRefused: false },
     });
-    if (count !== 1) throw new Error("Tiket telah dikemas kini, muat semula");
+    if (count !== 1) throw new UserError("Tiket telah dikemas kini, muat semula");
     await tx.statusEvent.create({ data: { ticketId, from: ticket.status, to: "MENUNGGU_KELULUSAN", staffId } });
     return q;
   });
@@ -143,14 +159,20 @@ export async function createQuote(
 
 export async function addNote(ticketId: string, staffId: string, body: string) {
   const text = body.trim();
-  if (!text) throw new Error("Nota tidak boleh kosong");
-  if (text.length > 2000) throw new Error("Nota terlalu panjang");
+  if (!text) throw new UserError("Nota tidak boleh kosong");
+  if (text.length > 2000) throw new UserError("Nota terlalu panjang");
   return prisma.ticketNote.create({ data: { ticketId, staffId, body: text } });
 }
 
 export async function addAfterPhotos(ticketId: string, keys: string[]): Promise<void> {
   assertAfterKeys(keys);
-  if (keys.length === 0) throw new Error("Tiada gambar untuk disimpan");
+  if (keys.length === 0) throw new UserError("Tiada gambar untuk disimpan");
+  const t = await prisma.ticket.findUnique({ where: { id: ticketId }, select: { status: true } });
+  if (!t) throw new UserError("Tiket tidak dijumpai");
+  if (!["SEDANG_BAIKI", "QC", "SIAP_DIAMBIL"].includes(t.status)) {
+    throw new UserError("Gambar SELEPAS hanya boleh disimpan semasa Sedang baiki, QC atau Siap diambil");
+  }
+  await assertFreshKeys(keys);
   await prisma.ticketPhoto.createMany({ data: keys.map((storageKey) => ({ ticketId, phase: "AFTER" as const, storageKey })) });
 }
 
@@ -159,9 +181,9 @@ export async function revealPassword(ticketId: string, staffId: string): Promise
     prisma.staff.findUnique({ where: { id: staffId } }),
     prisma.ticket.findUnique({ where: { id: ticketId } }),
   ]);
-  if (!staff || !staff.active || !ticket) throw new Error("Tiket tidak dijumpai");
+  if (!staff || !staff.active || !ticket) throw new UserError("Tiket tidak dijumpai");
   if (!canViewPassword({ id: staff.id, roles: staff.roles as Role[] }, ticket) || !ticket.secretSealed) {
-    throw new Error("Anda tidak dibenarkan melihat password ini");
+    throw new UserError("Anda tidak dibenarkan melihat password ini");
   }
   const secretValue = openSecret(ticket.secretSealed, vaultKey());
   await prisma.passwordAccess.create({ data: { ticketId, staffId } });
@@ -197,19 +219,19 @@ export async function recordPayment(
   input: { method: PaymentMethod; amountSen: number; testedInFrontOfCustomer: boolean },
   now = new Date(),
 ): Promise<Ticket> {
-  if (!METHODS.includes(input.method)) throw new Error("Kaedah bayaran tidak sah");
+  if (!METHODS.includes(input.method)) throw new UserError("Kaedah bayaran tidak sah");
   const t = await prisma.ticket.findUnique({ where: { id: ticketId } });
-  if (!t) throw new Error("Tiket tidak dijumpai");
+  if (!t) throw new UserError("Tiket tidak dijumpai");
   if (t.status !== "SIAP_DIAMBIL" && t.status !== "TIDAK_DAPAT_DIBAIKI") {
-    throw new Error("Bayaran hanya boleh direkod apabila tiket Siap diambil");
+    throw new UserError("Bayaran hanya boleh direkod apabila tiket Siap diambil");
   }
-  if (t.paymentSen !== null) throw new Error("Bayaran sudah direkod");
+  if (t.paymentSen !== null) throw new UserError("Bayaran sudah direkod");
   const repairProceeded = t.status === "SIAP_DIAMBIL";
   const charge = await ticketCharge(t);
   if (!Number.isInteger(input.amountSen) || input.amountSen !== charge.balanceSen) {
-    throw new Error(`Jumlah bayaran mesti sama dengan baki ${formatRM(charge.balanceSen)}`);
+    throw new UserError(`Jumlah bayaran mesti sama dengan baki ${formatRM(charge.balanceSen)}`);
   }
-  if (!t.needsPassword && !input.testedInFrontOfCustomer) throw new Error("Uji fon di depan pelanggan dahulu");
+  if (!t.needsPassword && !input.testedInFrontOfCustomer) throw new UserError("Uji fon di depan pelanggan dahulu");
 
   let warrantyEnds: Date | null = null;
   if (repairProceeded) {
@@ -237,32 +259,23 @@ export async function recordPayment(
       version: { increment: 1 },
     },
   });
-  if (count !== 1) throw new Error("Tiket telah dikemas kini, muat semula");
+  if (count !== 1) throw new UserError("Tiket telah dikemas kini, muat semula");
   await audit(staffId, "PAYMENT_RECORDED", ticketId);
   return prisma.ticket.findUniqueOrThrow({ where: { id: ticketId } });
 }
 
 // ---- customer side ---------------------------------------------------------------------
 
-export async function decideQuote(
-  token: string,
-  decision: QuoteDecision,
-  byPhone: string,
-  chosenOptionId?: string | null,
-  now = new Date(),
+type Decider = { by: string; actorId: string };
+
+/** Shared by the customer path and the staff-on-behalf path. Runs under a ticket row lock. */
+async function decideCore(
+  q: Quote,
+  decision: "SETUJU" | "TOLAK",
+  who: Decider,
+  chosenOptionId: string | null | undefined,
+  now: Date,
 ): Promise<{ changed: boolean; quote: Quote }> {
-  const q = await prisma.quote.findUnique({ where: { token } });
-  if (!q) throw new QuoteError("Pautan tidak sah");
-
-  if (decision === "NAK_BERCAKAP") {
-    // Atomic false -> true flip: only the winner alerts staff; repeats are no-ops.
-    const { count } = await prisma.quote.updateMany({
-      where: { id: q.id, decision: null, wantsCall: false },
-      data: { wantsCall: true, wantsCallAt: now },
-    });
-    return { changed: count === 1, quote: await prisma.quote.findUniqueOrThrow({ where: { id: q.id } }) };
-  }
-
   const options = (q.gradeOptions as GradeOption[] | null) ?? [];
   let chosen: GradeOption | undefined;
   if (decision === "SETUJU" && options.length > 0) {
@@ -271,11 +284,18 @@ export async function decideQuote(
   }
 
   const result = await prisma.$transaction(async (tx) => {
-    const { count } = await tx.quote.updateMany({
-      where: { id: q.id, decision: null },
+    // Serialises concurrent decisions on the same ticket (e.g. two pending quotes).
+    await tx.$queryRaw`SELECT id FROM "Ticket" WHERE id = ${q.ticketId} FOR UPDATE`;
+    const cur = await tx.quote.findUniqueOrThrow({ where: { id: q.id } });
+    if (cur.decision !== null) return { changed: false, quote: cur, event: null as TicketStatus | null };
+    const t = await tx.ticket.findUniqueOrThrow({ where: { id: q.ticketId } });
+    if (cur.autoApproved || t.status !== "MENUNGGU_KELULUSAN") throw new QuoteError(INACTIVE);
+
+    await tx.quote.update({
+      where: { id: q.id },
       data: {
         decision,
-        decidedBy: byPhone,
+        decidedBy: who.by,
         decidedAt: now,
         ...(chosen && {
           extraSen: chosen.priceSen,
@@ -285,16 +305,12 @@ export async function decideQuote(
         }),
       },
     });
-    const quote = await tx.quote.findUniqueOrThrow({ where: { id: q.id } });
-    if (count !== 1) return { changed: false, quote, event: null as TicketStatus | null };
-
-    const t = await tx.ticket.findUniqueOrThrow({ where: { id: q.ticketId } });
     const stillPending = await tx.quote.count({ where: { ticketId: t.id, decision: null, autoApproved: false } });
     let event: TicketStatus | null = null;
     const data: Prisma.TicketUpdateManyMutationInput = {};
     if (chosen) data.warrantyMonths = chosen.warrantyMonths;
 
-    if (t.status === "MENUNGGU_KELULUSAN" && stillPending === 0) {
+    if (stillPending === 0) {
       let to: TicketStatus;
       if (decision === "SETUJU") {
         // A staff-preset, still-future parts ETA sends the ticket to Tunggu part.
@@ -317,15 +333,84 @@ export async function decideQuote(
       }
       data.status = to;
       data.version = { increment: 1 };
-      await tx.statusEvent.create({ data: { ticketId: t.id, from: t.status, to, staffId: CUSTOMER } });
+      await tx.statusEvent.create({ data: { ticketId: t.id, from: t.status, to, staffId: who.actorId } });
       event = to;
     }
-    if (Object.keys(data).length) await tx.ticket.update({ where: { id: t.id }, data });
-    return { changed: true, quote, event };
+    if (Object.keys(data).length) {
+      const { count } = await tx.ticket.updateMany({ where: { id: t.id, version: t.version, status: t.status }, data });
+      if (count !== 1) throw new QuoteError("Tiket sedang dikemas kini, sila cuba lagi"); // rolls back the decision
+    }
+    return { changed: true, quote: await tx.quote.findUniqueOrThrow({ where: { id: q.id } }), event };
   });
 
   if (result.event) await emit(q.ticketId, { kind: "STATUS", to: result.event });
   return { changed: result.changed, quote: result.quote };
+}
+
+export async function decideQuote(
+  token: string,
+  decision: QuoteDecision,
+  byPhone: string,
+  chosenOptionId?: string | null,
+  now = new Date(),
+): Promise<{ changed: boolean; quote: Quote }> {
+  const q = await prisma.quote.findUnique({ where: { token } });
+  if (!q) throw new QuoteError("Pautan tidak sah");
+
+  if (decision === "NAK_BERCAKAP") {
+    if (q.decision !== null) return { changed: false, quote: q };
+    const t = await prisma.ticket.findUniqueOrThrow({ where: { id: q.ticketId }, select: { status: true } });
+    if (q.autoApproved || t.status !== "MENUNGGU_KELULUSAN") throw new QuoteError(INACTIVE);
+    // Atomic false -> true flip: only the winner alerts staff; repeats are no-ops.
+    const { count } = await prisma.quote.updateMany({
+      where: { id: q.id, decision: null, wantsCall: false },
+      data: { wantsCall: true, wantsCallAt: now },
+    });
+    return { changed: count === 1, quote: await prisma.quote.findUniqueOrThrow({ where: { id: q.id } }) };
+  }
+  return decideCore(q, decision, { by: byPhone, actorId: CUSTOMER }, chosenOptionId, now);
+}
+
+/** Staff records the customer's phone decision. The note is required and audited. */
+export async function staffDecideQuote(
+  quoteId: string,
+  staffId: string,
+  decision: "SETUJU" | "TOLAK",
+  note: string,
+  chosenOptionId?: string | null,
+  now = new Date(),
+): Promise<{ changed: boolean; quote: Quote }> {
+  const text = note.trim();
+  if (!text) throw new UserError("Nota diperlukan, contoh: dipersetujui melalui panggilan");
+  if (decision !== "SETUJU" && decision !== "TOLAK") throw new UserError("Keputusan tidak sah");
+  const q = await prisma.quote.findUnique({ where: { id: quoteId } });
+  if (!q) throw new UserError("Sebut harga tidak dijumpai");
+  let r;
+  try {
+    r = await decideCore(q, decision, { by: `staf:${staffId}`, actorId: staffId }, chosenOptionId, now);
+  } catch (e) {
+    if (e instanceof QuoteError) throw new UserError(e.message);
+    throw e;
+  }
+  if (!r.changed) throw new UserError("Sebut harga ini sudah diputuskan");
+  await prisma.ticketNote.create({ data: { ticketId: q.ticketId, staffId, body: `Keputusan ${decision} direkod oleh staf bagi pihak pelanggan: ${text}` } });
+  await audit(staffId, `QUOTE_STAFF_${decision}: ${text}`, q.id);
+  return r;
+}
+
+/** Staff withdraws a pending quote (recorded as a TOLAK by `tarik:<staff>`; nothing is billed). */
+export async function withdrawQuote(quoteId: string, staffId: string, note: string, now = new Date()): Promise<void> {
+  const text = note.trim();
+  if (!text) throw new UserError("Nota diperlukan");
+  const q = await prisma.quote.findUnique({ where: { id: quoteId } });
+  if (!q) throw new UserError("Sebut harga tidak dijumpai");
+  const { count } = await prisma.quote.updateMany({
+    where: { id: quoteId, decision: null, autoApproved: false },
+    data: { decision: "TOLAK", decidedBy: `tarik:${staffId}`, decidedAt: now },
+  });
+  if (count !== 1) throw new UserError("Sebut harga ini sudah diputuskan");
+  await prisma.ticketNote.create({ data: { ticketId: q.ticketId, staffId, body: `Sebut harga ditarik balik: ${text}` } });
+  await audit(staffId, `QUOTE_WITHDRAWN: ${text}`, quoteId);
 }
 
 export interface PublicQuoteView {
@@ -342,6 +427,8 @@ export interface PublicQuoteView {
   decidedBy: string | null;
   decidedAt: Date | null;
   wantsCall: boolean;
+  /** False when the quote can no longer be decided (withdrawn, auto-approved or the ticket moved on). */
+  active: boolean;
 }
 
 /** Customer-safe projection: no cost, margin, staff or customer-identifying data beyond the device. */
@@ -363,5 +450,6 @@ export async function publicQuoteView(token: string): Promise<PublicQuoteView | 
     decidedBy: q.decidedBy,
     decidedAt: q.decidedAt,
     wantsCall: q.wantsCall,
+    active: !q.autoApproved && q.ticket.status === "MENUNGGU_KELULUSAN",
   };
 }

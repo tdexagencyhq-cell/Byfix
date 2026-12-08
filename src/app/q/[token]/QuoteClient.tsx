@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { formatRM } from "@/domain/money";
-import { formatPhone } from "@/domain/phone";
+import { maskPhone } from "@/domain/phone";
 import type { PublicQuoteView } from "@/server/quotes";
 import { decideQuoteAction } from "./actions";
 
@@ -36,6 +36,15 @@ export function QuoteClient({ view, signedN, knownPhone }: { view: View; signedN
     setDone({ decision });
   }
 
+  const by = view.decidedBy ?? "";
+  if ((view.decision !== null && by.startsWith("tarik:")) || (view.decision === null && !view.active && by !== "auto")) {
+    return (
+      <Card>
+        <h1 className="text-xl font-semibold">{view.device}</h1>
+        <p className="mt-3" role="status">Sebut harga ini tidak lagi aktif</p>
+      </Card>
+    );
+  }
   if (view.decision !== null || view.decidedBy === "auto") {
     return (
       <Card>
@@ -43,7 +52,7 @@ export function QuoteClient({ view, signedN, knownPhone }: { view: View; signedN
         <p className="mt-3" role="status">
           {view.decidedBy === "auto"
             ? "Kerosakan tambahan ini telah diluluskan secara automatik."
-            : `Keputusan telah dibuat oleh ${/^60\d{9,11}$/.test(view.decidedBy ?? "") ? formatPhone(view.decidedBy ?? "") : view.decidedBy} pada ${view.decidedAt ? dtFmt.format(new Date(view.decidedAt)) : ""}`}
+            : `Keputusan telah dibuat oleh ${by.startsWith("staf:") ? "staf kedai" : maskPhone(by)} pada ${view.decidedAt ? dtFmt.format(new Date(view.decidedAt)) : ""}`}
         </p>
       </Card>
     );

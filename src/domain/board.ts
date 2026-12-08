@@ -11,6 +11,13 @@ export const BOARD_COLUMNS: readonly TicketStatus[] = [
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const KL_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+/** Epoch ms of the end of the Asia/Kuala_Lumpur calendar day containing `d`. */
+function endOfKlDay(d: Date): number {
+  const klDayStart = Math.floor((d.getTime() + KL_OFFSET_MS) / DAY_MS) * DAY_MS;
+  return klDayStart + DAY_MS - KL_OFFSET_MS;
+}
 
 export interface FlagInput {
   status: TicketStatus;
@@ -34,7 +41,7 @@ export interface Flags {
 export function ticketFlags(t: FlagInput, now: Date): Flags {
   const beforeReady = BOARD_COLUMNS.indexOf(t.status) < BOARD_COLUMNS.indexOf("SIAP_DIAMBIL");
   const etaLate = beforeReady && t.etaDone.getTime() < now.getTime();
-  const partsLate = t.status === "TUNGGU_PART" && t.partsEta !== null && t.partsEta.getTime() < now.getTime();
+  const partsLate = t.status === "TUNGGU_PART" && t.partsEta !== null && now.getTime() >= endOfKlDay(t.partsEta);
   const quoteStale = t.oldestOpenQuoteAt !== null && now.getTime() - t.oldestOpenQuoteAt.getTime() >= DAY_MS;
   return { etaLate, partsLate, quoteStale, wantsCall: t.wantsCall, late: etaLate || partsLate || quoteStale };
 }

@@ -51,7 +51,8 @@ export function BoardClient({ cards, staffId }: { cards: BoardCard[]; staffId: s
           </button>
         ))}
       </div>
-      <div className="grid grid-cols-7 gap-3 overflow-x-auto" style={{ minWidth: 1100 }}>
+      <div className="overflow-x-auto">
+      <div className="grid grid-cols-7 gap-3" style={{ minWidth: 1100 }}>
         {BOARD_COLUMNS.map((status) => {
           const col = shown.filter((c) => c.status === status);
           return (
@@ -86,6 +87,7 @@ export function BoardClient({ cards, staffId }: { cards: BoardCard[]; staffId: s
             </section>
           );
         })}
+      </div>
       </div>
       <Drawer open={openId !== null} onClose={() => setOpenId(null)} title="Butiran tiket">
         {openId && <TicketDrawer key={openId} ticketId={openId} onChanged={() => router.refresh()} />}

@@ -18,8 +18,9 @@ test("late-night KL payment uses the KL date, not UTC", () => {
 
 test("warranty source precedence", () => {
   expect(pickWarrantyMonths({ chosenGradeMonths: 1, priceItemMonths: 6, ticketMonths: 3 })).toBe(1);
-  expect(pickWarrantyMonths({ priceItemMonths: 6, ticketMonths: 3 })).toBe(6);
-  expect(pickWarrantyMonths({ ticketMonths: 1 })).toBe(1);
+  expect(pickWarrantyMonths({ priceItemMonths: 6, ticketMonths: 3 })).toBe(3);
+  expect(pickWarrantyMonths({ priceItemMonths: 6 })).toBe(6);
+  expect(pickWarrantyMonths({ ticketMonths: 1, priceItemMonths: 6 })).toBe(1);
   expect(pickWarrantyMonths({})).toBe(3);
 });
 
@@ -32,6 +33,11 @@ test("board flags", () => {
   expect(ticketFlags({ ...base, status: "TUNGGU_PART", partsEta: new Date("2026-12-09T00:00:00Z") }, now).partsLate).toBe(true);
   expect(ticketFlags({ ...base, oldestOpenQuoteAt: new Date("2026-12-09T12:00:00Z") }, now).quoteStale).toBe(true);
   expect(ticketFlags({ ...base, oldestOpenQuoteAt: new Date("2026-12-10T00:00:00Z") }, now).quoteStale).toBe(false);
+  // parts ETA stored at 00:00 KL is only late once its KL day has ended
+  const eta = new Date("2026-12-10T00:00:00+08:00");
+  const parts = { ...base, status: "TUNGGU_PART", partsEta: eta } as const;
+  expect(ticketFlags(parts, new Date("2026-12-10T23:00:00+08:00")).partsLate).toBe(false);
+  expect(ticketFlags(parts, new Date("2026-12-11T00:00:00+08:00")).partsLate).toBe(true);
   const w = ticketFlags({ ...base, wantsCall: true }, now);
   expect(w.wantsCall).toBe(true);
   expect(w.late).toBe(false);

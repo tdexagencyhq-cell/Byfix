@@ -8,7 +8,9 @@ export type Role = "OWNER" | "MANAGER" | "TECHNICIAN" | "COUNTER" | "SOCIAL_ADMI
 
 export type Action =
   | "checkin.confirm"
+  | "ticket.view"
   | "ticket.status"
+  | "payment.record"
   | "ticket.quote"
   | "inbox.use"
   | "price.edit"
@@ -20,7 +22,9 @@ export type Action =
 
 const MATRIX: Record<Action, readonly Role[]> = {
   "checkin.confirm": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER"],
+  "ticket.view": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER"],
   "ticket.status": ["OWNER", "MANAGER", "TECHNICIAN"],
+  "payment.record": ["OWNER", "MANAGER", "COUNTER", "TECHNICIAN"],
   "ticket.quote": ["OWNER", "MANAGER", "TECHNICIAN"],
   "inbox.use": ["OWNER", "MANAGER", "SOCIAL_ADMIN"],
   "price.edit": ["OWNER"],

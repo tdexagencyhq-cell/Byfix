@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Prisma, Source, Ticket } from "@prisma/client";
 import { prisma } from "./db";
+import { UserError } from "./errors";
 import { findOrCreateCustomer, isReturningCustomer } from "./customers";
 import { normalizePhone } from "@/domain/phone";
 import { yymm as yymmOf } from "@/domain/ticket-number";
@@ -70,9 +71,9 @@ export async function getTicket(id: string): Promise<Ticket> {
 
 export async function createTicket(input: CreateTicketInput, staffId: string): Promise<Ticket> {
   const beforeKeys = input.beforePhotoKeys.filter(Boolean);
-  if (beforeKeys.length < 3) throw new Error("Ambil 3 gambar SEBELUM dahulu");
+  if (beforeKeys.length < 3) throw new UserError("Ambil 3 gambar SEBELUM dahulu");
   const altPhone = input.altPhone ? normalizePhone(input.altPhone) : null;
-  if (input.altPhone && !altPhone) throw new Error("Nombor telefon alternatif tidak sah");
+  if (input.altPhone && !altPhone) throw new UserError("Nombor telefon alternatif tidak sah");
   const secretSealed = input.secret ? sealSecret(input.secret, vaultKey()) : null;
   const now = new Date();
 
@@ -140,8 +141,8 @@ export async function changeStatus(
 ): Promise<Ticket> {
   const updated = await prisma.$transaction(async (tx) => {
     const t = await tx.ticket.findUnique({ where: { id: ticketId } });
-    if (!t) throw new Error("Tiket tidak dijumpai");
-    if (t.version !== expectedVersion) throw new Error(STALE);
+    if (!t) throw new UserError("Tiket tidak dijumpai");
+    if (t.version !== expectedVersion) throw new UserError(STALE);
 
     const [beforePhotos, afterPhotos, pendingQuotes] = await Promise.all([
       tx.ticketPhoto.count({ where: { ticketId, phase: "BEFORE" } }),
@@ -156,7 +157,7 @@ export async function changeStatus(
       paymentRecorded: t.paymentSen !== null,
       pendingQuote: pendingQuotes > 0,
     });
-    if (!res.ok) throw new Error(res.reason);
+    if (!res.ok) throw new UserError(res.reason);
 
     const data: Prisma.TicketUpdateManyMutationInput = { status: to, version: { increment: 1 } };
     // "Customer refused the extra" only matters while the technician decides in DIAGNOSIS.
@@ -164,7 +165,7 @@ export async function changeStatus(
     if (to === "TUNGGU_PART" && extra?.partsEta) data.partsEta = extra.partsEta;
     if (to === "SELESAI" || to === "DIBATALKAN") data.secretSealed = null;
     const { count } = await tx.ticket.updateMany({ where: { id: ticketId, version: expectedVersion }, data });
-    if (count !== 1) throw new Error(STALE);
+    if (count !== 1) throw new UserError(STALE);
     await tx.statusEvent.create({ data: { ticketId, from: t.status, to, staffId } });
     return tx.ticket.findUniqueOrThrow({ where: { id: ticketId } });
   });

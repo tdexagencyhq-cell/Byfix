@@ -26,3 +26,9 @@ test("formats normalized 11-digit mobile", () => {
 test("rejects subscriber starting with 0 after prefix stripping", () => {
   expect(normalizePhone("00123456789")).toBeNull();
 });
+
+import { maskPhone } from "@/domain/phone";
+test("maskPhone hides the middle digits", () => {
+  expect(maskPhone("60123456789")).toBe("012-*** 6789");
+  expect(maskPhone("junk")).toBe("***");
+});
