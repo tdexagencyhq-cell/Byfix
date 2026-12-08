@@ -17,8 +17,9 @@ export function nextTicketNumber(now: Date, lastForMonth: string | null): string
 
   let seq = 1;
   if (lastForMonth !== null && lastForMonth.startsWith(prefix)) {
-    const m = /^R-\d{4}-(\d{4})$/.exec(lastForMonth);
-    if (m) seq = parseInt(m[1], 10) + 1;
+    const m = /^R-\d{4}-(\d{4,})$/.exec(lastForMonth);
+    if (!m) throw new Error(`Nombor tiket tidak sah: ${lastForMonth}`);
+    seq = parseInt(m[1], 10) + 1;
   }
   return `${prefix}${String(seq).padStart(4, "0")}`;
 }

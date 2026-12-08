@@ -12,3 +12,14 @@ test("year-month uses Asia/Kuala_Lumpur, not UTC", () => {
   // 2026-12-31 20:30 UTC is already 2027-01-01 04:30 in KL
   expect(nextTicketNumber(new Date("2026-12-31T20:30:00Z"), null)).toBe("R-2701-0001");
 });
+
+test("sequence continues past 9999", () => {
+  const d = new Date("2026-12-07T10:00:00+08:00");
+  expect(nextTicketNumber(d, "R-2612-9999")).toBe("R-2612-10000");
+  expect(nextTicketNumber(d, "R-2612-10000")).toBe("R-2612-10001");
+});
+
+test("malformed last number with this month's prefix throws", () => {
+  const d = new Date("2026-12-07T10:00:00+08:00");
+  expect(() => nextTicketNumber(d, "R-2612-abc")).toThrow();
+});

@@ -1,0 +1,239 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  MANAGER
+  TECHNICIAN
+  COUNTER
+  SOCIAL_ADMIN
+}
+
+enum Source {
+  KENALAN
+  FB
+  IG
+  TT
+  WEBSITE
+  FLYERS
+  LAIN_LAIN
+}
+
+enum TicketStatus {
+  DITERIMA
+  DIAGNOSIS
+  MENUNGGU_KELULUSAN
+  TUNGGU_PART
+  SEDANG_BAIKI
+  QC
+  SIAP_DIAMBIL
+  SELESAI
+  TIDAK_DAPAT_DIBAIKI
+  DIBATALKAN
+}
+
+enum PhotoPhase {
+  BEFORE
+  AFTER
+  QUOTE
+}
+
+enum MessageStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum MessageDirection {
+  IN
+  OUT
+}
+
+model Staff {
+  id               String    @id @default(cuid())
+  name             String
+  username         String    @unique
+  passwordHash     String
+  roles            Role[]
+  active           Boolean   @default(true)
+  privacyPledgedAt DateTime?
+}
+
+model Customer {
+  id          String   @id @default(cuid())
+  phone       String   @unique
+  name        String
+  email       String?
+  address     String?
+  source      Source
+  sourceOther String?
+  tags        String[]
+  createdAt   DateTime @default(now())
+  tickets     Ticket[]
+}
+
+model CheckinDraft {
+  id         String    @id @default(cuid())
+  token      String    @unique
+  payload    Json
+  createdAt  DateTime  @default(now())
+  consumedAt DateTime?
+}
+
+model PriceItem {
+  id             String   @id @default(cuid())
+  brand          String
+  model          String
+  repairType     String
+  priceSen       Int
+  warrantyMonths Int
+  active         Boolean  @default(true)
+}
+
+model TicketCounter {
+  yymm String @id
+  last Int
+}
+
+model Ticket {
+  id                  String       @id @default(cuid())
+  number              String       @unique
+  statusToken         String       @unique
+  customerId          String
+  customer            Customer     @relation(fields: [customerId], references: [id])
+  brand               String
+  model               String
+  imei                String?
+  problems            String[]
+  howDamaged          String?
+  wasWet              Boolean?
+  altPhone            String?
+  altRelation         String?
+  autoApproveLimitSen Int?
+  needsPassword       Boolean      @default(false)
+  secretSealed        String?
+  agreedSen           Int?
+  priceItemId         String?
+  depositSen          Int          @default(0)
+  depositMethod       String?
+  warrantyMonths      Int
+  assignedTechId      String?
+  counterStaffId      String
+  etaDone             DateTime
+  partsEta            DateTime?
+  status              TicketStatus @default(DITERIMA)
+  checklist           Json
+  termsAcceptedAt     DateTime
+  signatureKey        String
+  isReturning         Boolean      @default(false)
+  paymentSen          Int?
+  paymentMethod       String?
+  paidAt              DateTime?
+  warrantyEndsAt      DateTime?
+  version             Int          @default(0)
+  createdAt           DateTime     @default(now())
+
+  photos         TicketPhoto[]
+  events         StatusEvent[]
+  quotes         Quote[]
+  passwordAccess PasswordAccess[]
+  messages       OutboundMessage[]
+
+  @@index([customerId])
+  @@index([imei])
+  @@index([status])
+}
+
+model TicketPhoto {
+  id         String     @id @default(cuid())
+  ticketId   String
+  ticket     Ticket     @relation(fields: [ticketId], references: [id])
+  phase      PhotoPhase
+  storageKey String
+  createdAt  DateTime   @default(now())
+
+  @@index([ticketId, phase])
+}
+
+model StatusEvent {
+  id       String       @id @default(cuid())
+  ticketId String
+  ticket   Ticket       @relation(fields: [ticketId], references: [id])
+  from     TicketStatus
+  to       TicketStatus
+  staffId  String
+  at       DateTime     @default(now())
+
+  @@index([ticketId])
+}
+
+model Quote {
+  id           String    @id @default(cuid())
+  ticketId     String
+  ticket       Ticket    @relation(fields: [ticketId], references: [id])
+  token        String    @unique
+  items        Json
+  extraSen     Int
+  mediaKeys    String[]
+  autoApproved Boolean   @default(false)
+  sentAt       DateTime  @default(now())
+  decision     String?
+  decidedBy    String?
+  decidedAt    DateTime?
+  wantsCall    Boolean   @default(false)
+  remindedAt   DateTime?
+
+  @@index([ticketId])
+}
+
+model PasswordAccess {
+  id       String   @id @default(cuid())
+  ticketId String
+  ticket   Ticket   @relation(fields: [ticketId], references: [id])
+  staffId  String
+  at       DateTime @default(now())
+
+  @@index([ticketId])
+}
+
+model OutboundMessage {
+  id          String        @id @default(cuid())
+  ticketId    String?
+  ticket      Ticket?       @relation(fields: [ticketId], references: [id])
+  toPhone     String
+  template    String
+  params      Json
+  status      MessageStatus @default(QUEUED)
+  error       String?
+  waMessageId String?
+  createdAt   DateTime      @default(now())
+}
+
+model Conversation {
+  id              String         @id @default(cuid())
+  phone           String         @unique
+  customerId      String?
+  assignedStaffId String?
+  lastInboundAt   DateTime?
+  unread          Int            @default(0)
+  messages        InboxMessage[]
+}
+
+model InboxMessage {
+  id             String           @id @default(cuid())
+  conversationId String
+  conversation   Conversation     @relation(fields: [conversationId], references: [id])
+  direction      MessageDirection
+  body           String
+  waMessageId    String?
+  staffId        String?
+  at             DateTime         @default(now())
+
+  @@index([conversationId])
+}

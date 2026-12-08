@@ -1,0 +1,189 @@
+import { randomBytes } from "node:crypto";
+import type { Prisma, Source, Ticket } from "@prisma/client";
+import { prisma } from "./db";
+import { findOrCreateCustomer, isReturningCustomer } from "./customers";
+import { normalizePhone } from "@/domain/phone";
+import { nextTicketNumber } from "@/domain/ticket-number";
+import { checkTransition, type TicketStatus } from "@/domain/status";
+import { sealSecret, type DeviceSecret } from "@/domain/password-vault";
+import type { NotifyEvent } from "@/domain/notify-policy";
+
+export interface CreateTicketInput {
+  // customer
+  phone: string;
+  name: string;
+  email?: string;
+  address?: string;
+  source?: Source;
+  sourceOther?: string;
+  // device
+  brand: string;
+  model: string;
+  imei?: string;
+  problems: string[];
+  howDamaged?: string;
+  wasWet?: boolean;
+  altPhone?: string;
+  altRelation?: string;
+  autoApproveLimitSen?: number;
+  secret?: DeviceSecret;
+  // commercial
+  agreedSen?: number;
+  priceItemId?: string;
+  depositSen?: number;
+  depositMethod?: string;
+  warrantyMonths: number;
+  assignedTechId?: string;
+  etaDone: Date;
+  checklist: Prisma.InputJsonValue;
+  termsAcceptedAt: Date;
+  signatureKey: string;
+  beforePhotoKeys: string[];
+}
+
+type TicketEventHandler = (ticketId: string, e: NotifyEvent) => void | Promise<void>;
+let eventHandler: TicketEventHandler | null = null;
+
+/** Registers the notification hook (Task 12). Pass null to clear. */
+export function setTicketEventHandler(fn: TicketEventHandler | null): void {
+  eventHandler = fn;
+}
+
+async function emit(ticketId: string, e: NotifyEvent): Promise<void> {
+  if (!eventHandler) return;
+  try {
+    await eventHandler(ticketId, e);
+  } catch (err) {
+    console.error("onTicketEvent failed", err);
+  }
+}
+
+function vaultKey(): Buffer {
+  const k = process.env.VAULT_KEY;
+  if (!k) throw new Error("VAULT_KEY belum ditetapkan");
+  return Buffer.from(k, "base64");
+}
+
+export async function getTicket(id: string): Promise<Ticket> {
+  return prisma.ticket.findUniqueOrThrow({ where: { id } });
+}
+
+export async function createTicket(input: CreateTicketInput, staffId: string): Promise<Ticket> {
+  if (input.beforePhotoKeys.filter(Boolean).length < 3) throw new Error("Ambil 3 gambar SEBELUM dahulu");
+  const altPhone = input.altPhone ? normalizePhone(input.altPhone) : null;
+  if (input.altPhone && !altPhone) throw new Error("Nombor telefon alternatif tidak sah");
+  const secretSealed = input.secret ? sealSecret(input.secret, vaultKey()) : null;
+  const now = new Date();
+
+  // Outside the transaction: a unique-violation race on phone would abort a tx.
+  const { customer } = await findOrCreateCustomer(input);
+  const ticket = await prisma.$transaction(async (tx) => {
+    const isReturning = await isReturningCustomer(customer.id, tx);
+
+    // Atomic per-month counter: the row lock serialises concurrent creators.
+    const yymm = nextTicketNumber(now, null).slice(2, 6);
+    const rows = await tx.$queryRaw<{ last: number }[]>`
+      INSERT INTO "TicketCounter" (yymm, last) VALUES (${yymm}, 1)
+      ON CONFLICT (yymm) DO UPDATE SET last = "TicketCounter".last + 1
+      RETURNING last`;
+    const number = `R-${yymm}-${String(rows[0].last).padStart(4, "0")}`;
+
+    const t = await tx.ticket.create({
+      data: {
+        number,
+        statusToken: randomBytes(24).toString("base64url"),
+        customerId: customer.id,
+        brand: input.brand,
+        model: input.model,
+        imei: input.imei,
+        problems: input.problems,
+        howDamaged: input.howDamaged,
+        wasWet: input.wasWet,
+        altPhone,
+        altRelation: input.altRelation,
+        autoApproveLimitSen: input.autoApproveLimitSen,
+        needsPassword: input.secret !== undefined,
+        secretSealed,
+        agreedSen: input.agreedSen,
+        priceItemId: input.priceItemId,
+        depositSen: input.depositSen ?? 0,
+        depositMethod: input.depositMethod,
+        warrantyMonths: input.warrantyMonths,
+        assignedTechId: input.assignedTechId,
+        counterStaffId: staffId,
+        etaDone: input.etaDone,
+        checklist: input.checklist,
+        termsAcceptedAt: input.termsAcceptedAt,
+        signatureKey: input.signatureKey,
+        isReturning,
+      },
+    });
+    await tx.ticketPhoto.createMany({
+      data: input.beforePhotoKeys.map((storageKey) => ({ ticketId: t.id, phase: "BEFORE" as const, storageKey })),
+    });
+    return t;
+  });
+
+  await emit(ticket.id, { kind: "STATUS", to: "DITERIMA" });
+  return ticket;
+}
+
+const STALE = "Tiket telah dikemas kini, muat semula";
+
+export async function changeStatus(
+  ticketId: string,
+  to: TicketStatus,
+  staffId: string,
+  expectedVersion: number,
+  extra?: { partsEta?: Date },
+): Promise<Ticket> {
+  const updated = await prisma.$transaction(async (tx) => {
+    const t = await tx.ticket.findUnique({ where: { id: ticketId } });
+    if (!t) throw new Error("Tiket tidak dijumpai");
+    if (t.version !== expectedVersion) throw new Error(STALE);
+
+    const [beforePhotos, afterPhotos, pendingQuotes] = await Promise.all([
+      tx.ticketPhoto.count({ where: { ticketId, phase: "BEFORE" } }),
+      tx.ticketPhoto.count({ where: { ticketId, phase: "AFTER" } }),
+      tx.quote.count({ where: { ticketId, decision: null, autoApproved: false } }),
+    ]);
+    const partsEta = extra?.partsEta ?? t.partsEta;
+    const res = checkTransition(t.status, to, {
+      beforePhotos,
+      afterPhotos,
+      partsEta,
+      paymentRecorded: t.paymentSen !== null,
+      pendingQuote: pendingQuotes > 0,
+    });
+    if (!res.ok) throw new Error(res.reason);
+
+    const data: Prisma.TicketUpdateManyMutationInput = { status: to, version: { increment: 1 } };
+    if (extra?.partsEta) data.partsEta = extra.partsEta;
+    if (to === "SELESAI" || to === "DIBATALKAN") data.secretSealed = null;
+    if (to === "SELESAI") {
+      const ends = new Date();
+      ends.setMonth(ends.getMonth() + t.warrantyMonths);
+      data.warrantyEndsAt = ends;
+    }
+    const { count } = await tx.ticket.updateMany({ where: { id: ticketId, version: expectedVersion }, data });
+    if (count !== 1) throw new Error(STALE);
+    await tx.statusEvent.create({ data: { ticketId, from: t.status, to, staffId } });
+    return tx.ticket.findUniqueOrThrow({ where: { id: ticketId } });
+  });
+
+  await emit(ticketId, { kind: "STATUS", to });
+  return updated;
+}
+
+/** Matches normalized phone, IMEI (exact) or ticket number (case-insensitive substring). */
+export async function searchTickets(q: string): Promise<Ticket[]> {
+  const term = q.trim();
+  if (!term) return [];
+  const phone = normalizePhone(term);
+  const or: Prisma.TicketWhereInput[] = [
+    { imei: term },
+    { number: { contains: term, mode: "insensitive" } },
+  ];
+  if (phone) or.push({ customer: { phone } }, { altPhone: phone });
+  return prisma.ticket.findMany({ where: { OR: or }, orderBy: { createdAt: "desc" }, take: 50 });
+}

@@ -22,3 +22,7 @@ test("formats normalized 10-digit number", () => {
 test("formats normalized 11-digit mobile", () => {
   expect(formatPhone("601112345678")).toBe("011-1234 5678");
 });
+
+test("rejects subscriber starting with 0 after prefix stripping", () => {
+  expect(normalizePhone("00123456789")).toBeNull();
+});

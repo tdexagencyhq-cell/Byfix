@@ -16,7 +16,7 @@ export function normalizePhone(input: string): string | null {
   }
   // Tolerate "+60 0123..." style input where a trunk 0 follows the country code.
   if (digits.startsWith("600")) subscriber = digits.slice(3);
-  if (!/^\d{9,11}$/.test(subscriber)) return null;
+  if (!/^[1-9]\d{8,10}$/.test(subscriber)) return null;
   return `60${subscriber}`;
 }
 
