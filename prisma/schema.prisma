@@ -54,6 +54,8 @@ enum MessageStatus {
   QUEUED
   SENT
   FAILED
+  DELIVERED
+  READ
 }
 
 enum MessageDirection {
@@ -292,6 +294,8 @@ model OutboundMessage {
   error       String?
   waMessageId String?
   createdAt   DateTime      @default(now())
+
+  @@index([waMessageId])
 }
 
 model Conversation {
@@ -300,6 +304,8 @@ model Conversation {
   customerId      String?
   assignedStaffId String?
   lastInboundAt   DateTime?
+  lastAutoReplyAt DateTime?
+  lastMessageAt   DateTime       @default(now())
   unread          Int            @default(0)
   messages        InboxMessage[]
 }
@@ -310,7 +316,7 @@ model InboxMessage {
   conversation   Conversation     @relation(fields: [conversationId], references: [id])
   direction      MessageDirection
   body           String
-  waMessageId    String?
+  waMessageId    String?          @unique
   staffId        String?
   at             DateTime         @default(now())
 

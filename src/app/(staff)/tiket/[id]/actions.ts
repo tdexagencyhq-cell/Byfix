@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/server/session";
+import { can } from "@/domain/permissions";
 import { prisma } from "@/server/db";
 import { GENERIC_ERROR, UserError } from "@/server/errors";
 import { changeStatus } from "@/server/tickets";
@@ -23,6 +24,7 @@ export interface DrawerData {
   id: string;
   number: string;
   statusLabel: string;
+  canInbox: boolean;
   version: number;
   device: string;
   customerName: string;
@@ -33,7 +35,7 @@ export interface DrawerData {
 }
 
 export async function loadDrawerAction(ticketId: string): Promise<{ ok: true; data: DrawerData } | Err> {
-  await requireStaff("ticket.view");
+  const staff = await requireStaff("ticket.view");
   const t = await prisma.ticket.findUnique({ where: { id: ticketId }, include: { customer: true } });
   if (!t) return { ok: false, error: "Tiket tidak dijumpai" };
   return {
@@ -42,6 +44,7 @@ export async function loadDrawerAction(ticketId: string): Promise<{ ok: true; da
       id: t.id,
       number: t.number,
       statusLabel: STATUS_LABEL[t.status],
+      canInbox: can(staff.roles, "inbox.use"),
       version: t.version,
       device: `${t.brand} ${t.model}`,
       customerName: t.customer.name,

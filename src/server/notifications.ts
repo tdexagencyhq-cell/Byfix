@@ -14,6 +14,11 @@ function baseUrl(): string {
   return (process.env.PUBLIC_BASE_URL ?? "").replace(/\/+$/, "");
 }
 
+/** Public status-page link for a ticket's token. */
+export function statusLink(statusToken: string): string {
+  return `${baseUrl()}/t/${statusToken}`;
+}
+
 /** Never logs the error text or params: they may carry phone numbers, links or codes. */
 function logFailure(template: string, phone: string, err: unknown): void {
   console.error(`WhatsApp gagal: ${template} -> ${maskPhone(phone)} (${err instanceof Error ? err.name : "Error"})`);

@@ -66,7 +66,11 @@ export function TicketDrawer({ ticketId, onChanged }: { ticketId: string; onChan
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        <Link href={`/inbox?phone=${data.phone}`} className={action}>WhatsApp</Link>
+        {data.canInbox ? (
+          <Link href={`/inbox?phone=${data.phone}`} className={action}>WhatsApp</Link>
+        ) : (
+          <a href={`https://wa.me/${data.phone}`} target="_blank" rel="noreferrer" className={action}>WhatsApp</a>
+        )}
         <div className="relative">
           <a href={`tel:+${data.phone}`} className={`${action} w-full`}>Panggil</a>
           {data.altPhone && (

@@ -2,11 +2,15 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { requireStaff } from "@/server/session";
+import { can } from "@/domain/permissions";
+import { totalUnread } from "@/server/inbox";
+import { NavBadge } from "./inbox/NavBadge";
 import { navItemsFor, ROLE_LABELS } from "@/lib/nav";
 import { logoutAction } from "@/app/login/actions";
 
 export default async function StaffLayout({ children }: { children: React.ReactNode }) {
   const staff = await requireStaff();
+  const unread = can(staff.roles, "inbox.use") ? await totalUnread() : 0;
   return (
     <div className="-m-6">
       <div className="flex flex-wrap items-center gap-4 border-b border-byfix-border bg-byfix-card px-6 py-3">
@@ -18,6 +22,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
               className="rounded-lg px-4 py-2 text-byfix-muted hover:bg-byfix-raised hover:text-byfix-white"
             >
               {n.label}
+              {n.href === "/inbox" && <NavBadge initial={unread} />}
             </Link>
           ))}
         </nav>
