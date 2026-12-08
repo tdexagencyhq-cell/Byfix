@@ -16,7 +16,8 @@ type Loaded = StaffSession & { privacyPledgedAt: Date | null };
 
 async function load(): Promise<Loaded | null> {
   const session = await getSession();
-  if (!session.staffId || !session.lastSeen || isSessionExpired(session.lastSeen)) return null;
+  if (!session.staffId || !session.lastSeen || !session.issuedAt) return null;
+  if (isSessionExpired(session.lastSeen, Date.now(), session.issuedAt)) return null;
   const staff = await prisma.staff.findUnique({ where: { id: session.staffId } });
   if (!staff || !staff.active) return null;
   return { id: staff.id, name: staff.name, roles: staff.roles, privacyPledgedAt: staff.privacyPledgedAt };

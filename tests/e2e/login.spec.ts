@@ -87,3 +87,39 @@ test("staf dinyahaktif tidak boleh log masuk", async ({ page }) => {
   await login(page, "siti", "siti-pass-123");
   await expect(page.getByText("Nama pengguna atau kata laluan salah")).toBeVisible();
 });
+
+test("sesi staf yang sedang aktif terputus selepas dinyahaktif; nama pengguna tidak sensitif huruf", async ({ browser }) => {
+  const ownerCtx = await browser.newContext();
+  const owner = await ownerCtx.newPage();
+  await login(owner, "owner", E2E_OWNER_PASSWORD);
+  await expect(owner).toHaveURL(/\/papan/);
+  await owner.goto("/staf");
+  await owner.getByLabel("Nama", { exact: true }).fill("Joko");
+  await owner.getByLabel("Nama pengguna").fill("Joko");
+  await owner.getByLabel("Kata laluan").fill("joko-pass-123");
+  await owner.getByLabel("Juruteknik").check();
+  await owner.getByRole("button", { name: "Tambah staf" }).click();
+  await expect(owner.getByRole("row", { name: /Joko/ })).toBeVisible();
+
+  // duplicate differing only by case is rejected
+  await owner.getByLabel("Nama", { exact: true }).fill("Joko 2");
+  await owner.getByLabel("Nama pengguna").fill("JOKO");
+  await owner.getByLabel("Kata laluan").fill("joko-pass-456");
+  await owner.getByLabel("Juruteknik").check();
+  await owner.getByRole("button", { name: "Tambah staf" }).click();
+  await expect(owner.getByText("Nama pengguna sudah digunakan")).toBeVisible();
+
+  const jokoCtx = await browser.newContext();
+  const joko = await jokoCtx.newPage();
+  await login(joko, "JOKO", "joko-pass-123");
+  await acceptIkrar(joko);
+  await expect(joko.getByRole("navigation")).toBeVisible();
+
+  await owner.getByRole("row", { name: /Joko$|Joko / }).first().getByRole("button", { name: "Nyahaktif" }).click();
+  await expect(owner.getByRole("row", { name: /Joko/ }).first().getByText("Tidak aktif")).toBeVisible();
+
+  await joko.goto("/pelanggan");
+  await expect(joko).toHaveURL(/\/login/);
+  await ownerCtx.close();
+  await jokoCtx.close();
+});

@@ -35,11 +35,31 @@ describe("login limiter", () => {
   });
 });
 
+describe("limiter memory", () => {
+  it("sweeps expired keys and caps key count", () => {
+    let now = 0;
+    const l = createLoginLimiter(() => now);
+    for (let i = 0; i < 1500; i++) l.recordFailure(`u${i}`);
+    now = 1;
+    l.recordFailure("x");
+    expect(l.size()).toBeLessThanOrEqual(1000);
+    now = 16 * 60_000;
+    l.recordFailure("y");
+    expect(l.size()).toBe(1);
+  });
+});
+
 describe("session idle policy", () => {
   it("expires after 30 minutes idle", () => {
     expect(IDLE_MS).toBe(30 * 60_000);
     expect(isSessionExpired(0, IDLE_MS)).toBe(false);
     expect(isSessionExpired(0, IDLE_MS + 1)).toBe(true);
+  });
+  it("expires 12 hours after login even if active", () => {
+    const issued = 0;
+    const now = 12 * 60 * 60_000 + 1;
+    expect(isSessionExpired(now - 1000, now, issued)).toBe(true);
+    expect(isSessionExpired(now - 1000, 12 * 60 * 60_000, issued)).toBe(false);
   });
 });
 

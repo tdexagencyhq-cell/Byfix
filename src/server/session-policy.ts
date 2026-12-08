@@ -1,13 +1,17 @@
 /** Sessions expire after 30 minutes without activity (sliding). */
 export const IDLE_MS = 30 * 60_000;
 
-export function isSessionExpired(lastSeen: number, now: number = Date.now()): boolean {
-  return now - lastSeen > IDLE_MS;
+/** Absolute lifetime: a session is cut off 12 hours after login regardless of activity. */
+export const MAX_AGE_MS = 12 * 60 * 60_000;
+
+export function isSessionExpired(lastSeen: number, now: number = Date.now(), issuedAt?: number): boolean {
+  if (now - lastSeen > IDLE_MS) return true;
+  return issuedAt !== undefined && now - issuedAt > MAX_AGE_MS;
 }
 
 export const SESSION_COOKIE = "byfix_staff";
 
-export type SessionData = { staffId?: string; lastSeen?: number };
+export type SessionData = { staffId?: string; lastSeen?: number; issuedAt?: number };
 
 export function sessionOptions() {
   const password = process.env.SESSION_SECRET;

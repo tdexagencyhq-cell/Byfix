@@ -9,10 +9,10 @@ import { firstNavHref } from "@/lib/nav";
 export type LoginState = { error?: string };
 
 // Hash used to keep timing similar when the username does not exist.
-const DUMMY_HASH = "$2b$10$wgaUyfmLzAkt7n/e8RK.ReW8JSmLFHUikZtHlH0IPSUVlSu0w5WbK";
+const DUMMY_HASH = bcrypt.hashSync("dummy-password", 12);
 
 export async function loginAction(_prev: LoginState, form: FormData): Promise<LoginState> {
-  const username = String(form.get("username") ?? "").trim();
+  const username = String(form.get("username") ?? "").trim().toLowerCase();
   const password = String(form.get("password") ?? "");
   if (!username || !password) return { error: "Nama pengguna atau kata laluan salah" };
   if (loginLimiter.isBlocked(username)) return { error: "Terlalu banyak cubaan, cuba lagi sebentar" };
@@ -26,7 +26,8 @@ export async function loginAction(_prev: LoginState, form: FormData): Promise<Lo
   loginLimiter.reset(username);
   const session = await getSession();
   session.staffId = staff.id;
-  session.lastSeen = Date.now();
+  session.issuedAt = Date.now();
+  session.lastSeen = session.issuedAt;
   await session.save();
   redirect(firstNavHref(staff.roles));
 }
