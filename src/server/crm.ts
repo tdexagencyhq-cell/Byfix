@@ -2,7 +2,7 @@ import type { Prisma, Source } from "@prisma/client";
 import { prisma } from "./db";
 import { audit } from "./audit";
 import { UserError } from "./errors";
-import { classifyQuery, addTagTo } from "@/domain/search";
+import { classifyQuery, addTagTo, MAX_TAG_LENGTH } from "@/domain/search";
 
 export const SEARCH_LIMIT = 20;
 
@@ -15,9 +15,11 @@ export interface SearchResults {
 
 const EMPTY: SearchResults = { directTicketId: null, customers: [], tickets: [] };
 
-export async function globalSearch(q: string): Promise<SearchResults> {
+/** `includeTickets` must be true only for staff holding ticket.view; otherwise only customers are returned. */
+export async function globalSearch(q: string, opts: { includeTickets: boolean }): Promise<SearchResults> {
   const c = classifyQuery(q);
   if (c.kind === "empty") return EMPTY;
+  if (!opts.includeTickets && (c.kind === "ticket" || c.kind === "imei")) return EMPTY;
   const ticketSelect = { id: true, number: true, brand: true, model: true, status: true, customer: { select: { name: true } } } as const;
   const custSelect = { id: true, name: true, phone: true, tags: true, _count: { select: { tickets: true } } } as const;
   const mapT = (t: { id: string; number: string; brand: string; model: string; status: string; customer: { name: string } }) => ({
@@ -75,6 +77,7 @@ export async function viewCustomerProfile(customerId: string, staffId: string) {
       id: true, name: true, phone: true, email: true, address: true, source: true, sourceOther: true, tags: true, createdAt: true,
       tickets: {
         orderBy: { createdAt: "desc" },
+        take: 100,
         select: { id: true, number: true, brand: true, model: true, imei: true, status: true, agreedSen: true, paymentSen: true, createdAt: true },
       },
     },
@@ -86,8 +89,11 @@ export async function viewCustomerProfile(customerId: string, staffId: string) {
     const key = `${t.brand}|${t.model}|${t.imei ?? ""}`;
     if (!devices.has(key)) devices.set(key, { brand: t.brand, model: t.model, imei: t.imei });
   }
-  const totalSpentSen = c.tickets.filter((t) => t.status === "SELESAI").reduce((s, t) => s + (t.paymentSen ?? 0), 0);
-  return { ...c, devices: [...devices.values()], totalSpentSen, visitCount: c.tickets.length };
+  const [spent, visitCount] = await Promise.all([
+    prisma.ticket.aggregate({ where: { customerId: c.id, status: "SELESAI" }, _sum: { paymentSen: true } }),
+    prisma.ticket.count({ where: { customerId: c.id } }),
+  ]);
+  return { ...c, devices: [...devices.values()], totalSpentSen: spent._sum.paymentSen ?? 0, visitCount };
 }
 
 export async function addCustomerTag(customerId: string, raw: string): Promise<string[]> {
@@ -103,7 +109,9 @@ export async function addCustomerTag(customerId: string, raw: string): Promise<s
   });
 }
 
-export async function removeCustomerTag(customerId: string, tag: string): Promise<string[]> {
+export async function removeCustomerTag(customerId: string, rawTag: string): Promise<string[]> {
+  const tag = typeof rawTag === "string" ? rawTag.trim() : "";
+  if (!tag || tag.length > MAX_TAG_LENGTH) throw new UserError("Tag tidak sah");
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${customerId} FOR UPDATE`;
     const c = await tx.customer.findUnique({ where: { id: customerId }, select: { tags: true } });

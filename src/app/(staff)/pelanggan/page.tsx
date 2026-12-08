@@ -16,7 +16,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
   await requireStaff("customer.view");
   const sp = await searchParams;
   const source = SOURCES.find((s) => s.value === sp.source)?.value;
-  const rows = await listCustomers({ q: sp.q, tag: sp.tag || undefined, source });
+  const rows = await listCustomers({ q: sp.q, tag: sp.tag?.slice(0, 30) || undefined, source });
   return (
     <main className="space-y-4">
       <h1 className="text-2xl font-semibold">Pelanggan</h1>

@@ -15,13 +15,19 @@ test("search, profile totals, audit, tags", async () => {
   await prisma.ticket.update({ where: { id: t2.id }, data: { paymentSen: 9900 } });
   const cust = await prisma.customer.findFirstOrThrow();
 
-  const bySearch = await globalSearch("012-345 6789");
+  const bySearch = await globalSearch("012-345 6789", { includeTickets: true });
   expect(bySearch.customers.map((c) => c.id)).toEqual([cust.id]);
   expect(bySearch.customers[0].ticketCount).toBe(2);
-  expect((await globalSearch(t2.number)).directTicketId).toBe(t2.id);
-  expect((await globalSearch("356938035643809")).tickets.map((t) => t.id)).toEqual([t1.id]);
-  expect((await globalSearch("ali")).customers).toHaveLength(1);
-  expect((await globalSearch("zzz")).customers).toHaveLength(0);
+  expect((await globalSearch(t2.number, { includeTickets: true })).directTicketId).toBe(t2.id);
+  expect((await globalSearch("356938035643809", { includeTickets: true })).tickets.map((t) => t.id)).toEqual([t1.id]);
+  expect((await globalSearch("ali", { includeTickets: false })).customers).toHaveLength(1);
+  expect((await globalSearch("zzz", { includeTickets: true })).customers).toHaveLength(0);
+
+  // Without ticket.view (SOCIAL_ADMIN): no ticket data via ticket-number or IMEI search.
+  const blind = await globalSearch(t2.number, { includeTickets: false });
+  expect(blind).toEqual({ directTicketId: null, customers: [], tickets: [] });
+  expect((await globalSearch("356938035643809", { includeTickets: false })).tickets).toEqual([]);
+  expect((await globalSearch("012-345 6789", { includeTickets: false })).tickets).toEqual([]);
 
   const p = await viewCustomerProfile(cust.id, staff.id);
   expect(p?.totalSpentSen).toBe(25000);
