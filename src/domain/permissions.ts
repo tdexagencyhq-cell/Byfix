@@ -1,0 +1,55 @@
+/**
+ * Role-based permissions and the password-visibility rule.
+ * A staff member may hold several roles; an action is allowed if any role grants it.
+ */
+import type { TicketStatus } from "@/domain/status";
+
+export type Role = "OWNER" | "MANAGER" | "TECHNICIAN" | "COUNTER" | "SOCIAL_ADMIN";
+
+export type Action =
+  | "checkin.confirm"
+  | "ticket.status"
+  | "ticket.quote"
+  | "inbox.use"
+  | "price.edit"
+  | "staff.manage"
+  | "customer.view"
+  | "customer.tag"
+  | "customer.export"
+  | "guard.override";
+
+const MATRIX: Record<Action, readonly Role[]> = {
+  "checkin.confirm": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER"],
+  "ticket.status": ["OWNER", "MANAGER", "TECHNICIAN"],
+  "ticket.quote": ["OWNER", "MANAGER", "TECHNICIAN"],
+  "inbox.use": ["OWNER", "MANAGER", "SOCIAL_ADMIN"],
+  "price.edit": ["OWNER"],
+  "staff.manage": ["OWNER"],
+  "customer.view": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER", "SOCIAL_ADMIN"],
+  "customer.tag": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER"],
+  "customer.export": ["OWNER", "MANAGER"],
+  "guard.override": ["OWNER", "MANAGER"],
+};
+
+/** True if any of the given roles grants the action. */
+export function can(roles: Role[], action: Action): boolean {
+  return roles.some((r) => MATRIX[action].includes(r));
+}
+
+const PASSWORD_VISIBLE_STATUSES: readonly TicketStatus[] = ["DIAGNOSIS", "SEDANG_BAIKI"];
+
+/**
+ * Device password is visible only to the assigned technician, and only while the
+ * device is being diagnosed or repaired. Owner/manager/social admin never see it
+ * unless they are also the assigned technician.
+ */
+export function canViewPassword(
+  staff: { id: string; roles: Role[] },
+  t: { assignedTechId: string | null; status: TicketStatus },
+): boolean {
+  return (
+    staff.roles.includes("TECHNICIAN") &&
+    staff.id === t.assignedTechId &&
+    PASSWORD_VISIBLE_STATUSES.includes(t.status)
+  );
+}
