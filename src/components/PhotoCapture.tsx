@@ -71,6 +71,7 @@ export function PhotoCapture({
     await upload(id, blob);
   }
 
+  // Disable once enough photos are done (or in flight), so the counter cannot over-capture.
   const full = items.filter((i) => i.status === "uploading" || i.status === "done").length >= required;
   const remove = (id: number) => setItems((cur) => cur.filter((i) => i.id !== id));
   return (
@@ -113,14 +114,19 @@ export function PhotoCapture({
               </span>
             )}
             {i.status === "failed" && (
-              <button
-                type="button"
-                disabled={!i.blob}
-                onClick={() => i.blob && upload(i.id, i.blob)}
-                className="min-h-11 rounded-lg border border-byfix-red px-3 text-sm text-byfix-white"
-              >
-                Gagal — Cuba lagi
-              </button>
+              <span className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!i.blob}
+                  onClick={() => i.blob && upload(i.id, i.blob)}
+                  className="min-h-11 rounded-lg border border-byfix-red px-3 text-sm text-byfix-white"
+                >
+                  Gagal — Cuba lagi
+                </button>
+                <button type="button" onClick={() => remove(i.id)} className="min-h-11 rounded-lg border border-byfix-border px-3 text-sm text-byfix-white">
+                  Buang
+                </button>
+              </span>
             )}
           </li>
         ))}

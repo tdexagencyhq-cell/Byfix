@@ -78,3 +78,17 @@ test("photo capture: fail bukan gambar ditolak dan tidak menghalang", async ({ p
   await expect(page.getByText("Format gambar tidak disokong, sila ambil semula")).toHaveCount(3);
   await expect(page.getByText("0/3 gambar")).toBeVisible();
 });
+
+test("photo capture: Buang pada baris gagal dan butang dimatikan bila cukup", async ({ page }) => {
+  await page.goto("/dev/komponen");
+  const input = page.getByTestId("photo-input");
+  for (let i = 1; i <= 3; i++) await input.setInputFiles({ name: `f${i}.png`, mimeType: "image/png", buffer: PNG });
+  await expect(page.getByRole("button", { name: /Cuba lagi/ })).toBeVisible(); // 2nd upload failed
+  await page.getByRole("button", { name: "Buang" }).click();
+  await expect(page.getByRole("button", { name: /Cuba lagi/ })).toHaveCount(0);
+  await expect(page.getByText("2/3 gambar")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ambil gambar" })).toBeEnabled();
+  await input.setInputFiles({ name: "f4.png", mimeType: "image/png", buffer: PNG });
+  await expect(page.getByText("3/3 gambar")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ambil gambar" })).toBeDisabled();
+});

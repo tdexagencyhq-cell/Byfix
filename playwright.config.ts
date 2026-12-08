@@ -1,5 +1,5 @@
 import { defineConfig } from "@playwright/test";
-import { E2E_DATABASE_URL, E2E_SESSION_SECRET } from "./tests/e2e/env";
+import { E2E_DATABASE_URL, E2E_SESSION_SECRET, E2E_VAULT_KEY } from "./tests/e2e/env";
 
 const PORT = 3100;
 
@@ -19,7 +19,8 @@ export default defineConfig({
     url: `http://localhost:${PORT}`,
     // Always start our own server so it is guaranteed to use the byfix_e2e database.
     reuseExistingServer: false,
-    env: { DATABASE_URL: E2E_DATABASE_URL, SESSION_SECRET: E2E_SESSION_SECRET },
+    // E=1 enables the test-only OTP reader route (never in production).
+    env: { DATABASE_URL: E2E_DATABASE_URL, SESSION_SECRET: E2E_SESSION_SECRET, VAULT_KEY: E2E_VAULT_KEY, E2E: "1" },
     timeout: 120_000,
   },
 });
