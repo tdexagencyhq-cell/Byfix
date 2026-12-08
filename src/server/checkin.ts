@@ -125,7 +125,7 @@ export interface DraftView {
   noticeVersion: string;
   signatureUrl: string;
   verified: boolean;
-  existingCustomer: { id: string; name: string; activeTicketNumbers: string[] } | null;
+  existingCustomer: { id: string; name: string; activeTicketNumbers: string[]; tags: string[] } | null;
   diagnosisFeeSen: number;
 }
 
@@ -165,7 +165,7 @@ export async function draftView(draftId: string, storage: Storage = getStorage()
     noticeVersion: p.noticeVersion,
     signatureUrl: await storage.signedUrl(p.signatureKey, 600),
     verified: !!existing && p.verifiedCustomerId === existing.id,
-    existingCustomer: existing ? { id: existing.id, name: existing.name, activeTicketNumbers: active } : null,
+    existingCustomer: existing ? { id: existing.id, name: existing.name, activeTicketNumbers: active, tags: existing.tags } : null,
     diagnosisFeeSen: diagnosisFeeSen(returning),
   };
 }

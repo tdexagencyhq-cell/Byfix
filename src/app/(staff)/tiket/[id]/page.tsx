@@ -58,7 +58,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           <h2 className="mb-2 text-lg font-semibold">Pelanggan &amp; peranti</h2>
           <p>{t.customer.name} · {formatPhone(t.customer.phone)}</p>
           {t.altPhone && <p className="text-byfix-muted">Alternatif: {formatPhone(t.altPhone)} {t.altRelation ? `(${t.altRelation})` : ""}</p>}
-          <p className="mt-1 flex flex-wrap gap-1">{t.customer.tags.map((g) => <Badge key={g}>{g}</Badge>)}</p>
+          <p className="mt-1 flex flex-wrap gap-1" aria-label="Tag pelanggan">{t.customer.tags.map((g) => <Badge key={g} tone="red">{g}</Badge>)}</p>
           <p className="mt-3">{t.brand} {t.model}{t.imei ? ` · IMEI ${t.imei}` : ""}</p>
           <p className="mt-1 text-byfix-muted">Masalah: {t.problems.join(", ")}</p>
           {t.howDamaged && <p className="text-byfix-muted">Cara rosak: {t.howDamaged}</p>}

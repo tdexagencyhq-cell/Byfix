@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { formatPhone } from "@/domain/phone";
 import type { TicketStatus } from "@/domain/status";
@@ -62,6 +63,7 @@ export function TicketDrawer({ ticketId, onChanged }: { ticketId: string; onChan
         <p className="text-lg font-semibold">{data.number}</p>
         <p>{data.device}</p>
         <p className="text-byfix-muted">{data.customerName} · {formatPhone(data.phone)}</p>
+        {data.tags.length > 0 && <p className="mt-1 flex flex-wrap gap-1" aria-label="Tag pelanggan">{data.tags.map((g) => <Badge key={g} tone="red">{g}</Badge>)}</p>}
         <p className="mt-1 text-sm">Status: <strong>{data.statusLabel}</strong></p>
       </div>
 

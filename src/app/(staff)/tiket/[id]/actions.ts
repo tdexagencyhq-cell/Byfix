@@ -28,6 +28,7 @@ export interface DrawerData {
   version: number;
   device: string;
   customerName: string;
+  tags: string[];
   phone: string;
   altPhone: string | null;
   timeline: TimelineItem[];
@@ -48,6 +49,7 @@ export async function loadDrawerAction(ticketId: string): Promise<{ ok: true; da
       version: t.version,
       device: `${t.brand} ${t.model}`,
       customerName: t.customer.name,
+      tags: t.customer.tags,
       phone: t.customer.phone,
       altPhone: t.altPhone,
       timeline: await getTimeline(t.id),

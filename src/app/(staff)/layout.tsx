@@ -6,6 +6,7 @@ import { can } from "@/domain/permissions";
 import { totalUnread } from "@/server/inbox";
 import { NavBadge } from "./inbox/NavBadge";
 import { navItemsFor, ROLE_LABELS } from "@/lib/nav";
+import { GlobalSearch } from "@/components/GlobalSearch";
 import { logoutAction } from "@/app/login/actions";
 
 export default async function StaffLayout({ children }: { children: React.ReactNode }) {
@@ -26,6 +27,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
             </Link>
           ))}
         </nav>
+        {can(staff.roles, "customer.view") && <GlobalSearch />}
         <span className="font-medium">{staff.name}</span>
         {staff.roles.map((r) => (
           <Badge key={r}>{ROLE_LABELS[r]}</Badge>

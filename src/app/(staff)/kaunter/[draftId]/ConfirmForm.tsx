@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { PhotoCapture } from "@/components/PhotoCapture";
@@ -128,6 +129,9 @@ export function ConfirmForm({
                 Saya sahkan identiti pelanggan secara bersemuka dan pautkan ke rekod sedia ada (dicatat)
               </label>
             </>
+          )}
+          {draft.existingCustomer.tags.length > 0 && (
+            <p className="flex flex-wrap gap-1" aria-label="Tag pelanggan">{draft.existingCustomer.tags.map((g) => <Badge key={g} tone="red">{g}</Badge>)}</p>
           )}
           {draft.existingCustomer.activeTicketNumbers.length > 0 && (
             <p className="text-byfix-warning">Repair dalam proses: {draft.existingCustomer.activeTicketNumbers.join(", ")}</p>
