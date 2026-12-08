@@ -162,43 +162,45 @@ model TicketCounter {
 }
 
 model Ticket {
-  id                  String       @id @default(cuid())
-  number              String       @unique
-  statusToken         String       @unique
-  customerId          String
-  customer            Customer     @relation(fields: [customerId], references: [id])
-  brand               String
-  model               String
-  imei                String?
-  problems            String[]
-  howDamaged          String?
-  wasWet              Boolean?
-  altPhone            String?
-  altRelation         String?
-  autoApproveLimitSen Int?
-  needsPassword       Boolean      @default(false)
-  secretSealed        String?
-  agreedSen           Int?
-  priceItemId         String?
-  depositSen          Int          @default(0)
-  depositMethod       String?
-  warrantyMonths      Int
-  assignedTechId      String?
-  counterStaffId      String
-  etaDone             DateTime
-  partsEta            DateTime?
-  status              TicketStatus @default(DITERIMA)
-  checklist           Json
-  termsAcceptedAt     DateTime
-  signatureKey        String
-  isReturning         Boolean      @default(false)
-  paymentSen          Int?
-  paymentMethod       String?
-  paidAt              DateTime?
-  warrantyEndsAt      DateTime?
-  version             Int          @default(0)
-  extraRefused        Boolean      @default(false)
-  createdAt           DateTime     @default(now())
+  id                   String       @id @default(cuid())
+  number               String       @unique
+  statusToken          String       @unique
+  customerId           String
+  customer             Customer     @relation(fields: [customerId], references: [id])
+  brand                String
+  model                String
+  imei                 String?
+  problems             String[]
+  howDamaged           String?
+  wasWet               Boolean?
+  altPhone             String?
+  altRelation          String?
+  autoApproveLimitSen  Int?
+  needsPassword        Boolean      @default(false)
+  secretSealed         String?
+  agreedSen            Int?
+  priceItemId          String?
+  depositSen           Int          @default(0)
+  depositMethod        String?
+  warrantyMonths       Int
+  assignedTechId       String?
+  counterStaffId       String
+  etaDone              DateTime
+  partsEta             DateTime?
+  status               TicketStatus @default(DITERIMA)
+  checklist            Json
+  termsAcceptedAt      DateTime
+  signatureKey         String
+  isReturning          Boolean      @default(false)
+  paymentSen           Int?
+  paymentMethod        String?
+  paidAt               DateTime?
+  warrantyEndsAt       DateTime?
+  version              Int          @default(0)
+  /// The partsEta a PARTS_LATE alert was last sent for; a changed ETA can alert again.
+  partsLateNotifiedFor DateTime?
+  extraRefused         Boolean      @default(false)
+  createdAt            DateTime     @default(now())
 
   notes          TicketNote[]
   photos         TicketPhoto[]

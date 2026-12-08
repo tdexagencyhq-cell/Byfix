@@ -1,0 +1,151 @@
+import { prisma } from "./db";
+import { getStorage, type Storage } from "./storage";
+import { notifyPartsLate, notifyQuoteReminder } from "./notifications";
+import { purgeStaleDrafts } from "./checkin";
+import { needsReminder } from "@/domain/notify-policy";
+import { endOfKlDay } from "@/domain/board";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const STUCK_MS = 15 * 60 * 1000;
+const RETENTION_NO_WARRANTY_MS = 30 * DAY_MS;
+const LOCK_KEY = 7_160_001; // arbitrary app-wide advisory lock id for runJobs
+export const STUCK_ERROR = "Tergantung — sila hantar semula";
+
+export interface JobResult {
+  quoteReminders: number;
+  partsLate: number;
+  photosPurged: number;
+  draftsPurged: number;
+  stuckMessages: number;
+  /** True when another run held the lock and nothing was done. */
+  skipped?: boolean;
+}
+
+/** Logs only the sub-job name and error class: messages may carry phone numbers or links. */
+async function isolated(name: string, fn: () => Promise<number>): Promise<number> {
+  try {
+    return await fn();
+  } catch (err) {
+    console.error(`Kerja berjadual gagal: ${name} (${err instanceof Error ? err.name : "Error"})`);
+    return 0;
+  }
+}
+
+async function quoteReminders(now: Date): Promise<number> {
+  const quotes = await prisma.quote.findMany({
+    where: { decision: null, autoApproved: false, remindedAt: null, ticket: { status: "MENUNGGU_KELULUSAN" } },
+    select: { ticketId: true, sentAt: true, decision: true, remindedAt: true },
+  });
+  const ids = [...new Set(quotes.filter((q) => needsReminder(q, now)).map((q) => q.ticketId))];
+  let n = 0;
+  for (const id of ids) {
+    // notifyQuoteReminder only marks remindedAt after a successful send, and skips already-reminded quotes.
+    const sent = await notifyQuoteReminder(id);
+    if (sent.some((m) => m.status === "SENT")) n++;
+  }
+  return n;
+}
+
+async function partsLate(now: Date): Promise<number> {
+  const tickets = await prisma.ticket.findMany({
+    where: { status: "TUNGGU_PART", partsEta: { not: null } },
+    select: { id: true, partsEta: true, partsLateNotifiedFor: true },
+  });
+  let n = 0;
+  for (const t of tickets) {
+    const eta = t.partsEta!;
+    if (now.getTime() < endOfKlDay(eta)) continue; // same rule as the board flag
+    if (t.partsLateNotifiedFor?.getTime() === eta.getTime()) continue;
+    // Claim this ETA before sending so an overlapping run cannot alert twice.
+    const claim = await prisma.ticket.updateMany({
+      where: { id: t.id, status: "TUNGGU_PART", partsEta: eta, OR: [{ partsLateNotifiedFor: null }, { partsLateNotifiedFor: { not: eta } }] },
+      data: { partsLateNotifiedFor: eta },
+    });
+    if (claim.count !== 1) continue;
+    await notifyPartsLate(t.id);
+    n++;
+  }
+  return n;
+}
+
+async function stuckMessages(now: Date): Promise<number> {
+  const r = await prisma.outboundMessage.updateMany({
+    where: { status: "QUEUED", createdAt: { lt: new Date(now.getTime() - STUCK_MS) } },
+    data: { status: "FAILED", error: STUCK_ERROR },
+  });
+  return r.count;
+}
+
+/** Photos/media are kept for the warranty, or 30 days after payment (else completion) when there is none. */
+async function photosPurge(now: Date, storage: Storage): Promise<number> {
+  const tickets = await prisma.ticket.findMany({
+    where: { status: "SELESAI", OR: [{ photos: { some: {} } }, { quotes: { some: { mediaKeys: { isEmpty: false } } } }] },
+    include: {
+      photos: true,
+      quotes: { where: { mediaKeys: { isEmpty: false } } },
+      events: { where: { to: "SELESAI" }, orderBy: { at: "desc" }, take: 1 },
+    },
+  });
+  let purged = 0;
+  for (const t of tickets) {
+    const doneAt = t.paidAt ?? t.events[0]?.at ?? null;
+    const cutoff = t.warrantyEndsAt ?? (doneAt ? new Date(doneAt.getTime() + RETENTION_NO_WARRANTY_MS) : null);
+    if (!cutoff || cutoff.getTime() >= now.getTime()) continue;
+
+    let failed = 0;
+    let deleted = 0;
+    const okPhotoIds: string[] = [];
+    for (const p of t.photos) {
+      try {
+        await storage.delete(p.storageKey);
+        okPhotoIds.push(p.id);
+      } catch {
+        failed++;
+      }
+    }
+    if (okPhotoIds.length) await prisma.ticketPhoto.deleteMany({ where: { id: { in: okPhotoIds } } });
+    deleted += okPhotoIds.length;
+    purged += okPhotoIds.length;
+    for (const q of t.quotes) {
+      const left: string[] = [];
+      for (const key of q.mediaKeys) {
+        try {
+          await storage.delete(key);
+          deleted++;
+        } catch {
+          left.push(key);
+          failed++;
+        }
+      }
+      if (left.length !== q.mediaKeys.length) await prisma.quote.update({ where: { id: q.id }, data: { mediaKeys: left } });
+    }
+    // Check-in signatures are consent evidence and are deliberately kept.
+    if (deleted > 0 && failed === 0) await prisma.auditLog.create({ data: { staffId: "system", action: "photos.purge", targetId: t.id } });
+  }
+  return purged;
+}
+
+async function runAll(now: Date, storage: Storage): Promise<JobResult> {
+  return {
+    quoteReminders: await isolated("quoteReminders", () => quoteReminders(now)),
+    partsLate: await isolated("partsLate", () => partsLate(now)),
+    photosPurged: await isolated("photosPurged", () => photosPurge(now, storage)),
+    draftsPurged: await isolated("draftsPurged", () => purgeStaleDrafts(now, storage)),
+    stuckMessages: await isolated("stuckMessages", () => stuckMessages(now)),
+  };
+}
+
+/**
+ * Runs all scheduled jobs. A transaction-scoped Postgres advisory lock stops overlapping runs
+ * (returns zero counts with skipped: true when another run holds it); sends are also claimed with conditional updates.
+ */
+export async function runJobs(now: Date, storage: Storage = getStorage()): Promise<JobResult> {
+  return prisma.$transaction(
+    async (tx) => {
+      const [{ got }] = await tx.$queryRaw<{ got: boolean }[]>`SELECT pg_try_advisory_xact_lock(${LOCK_KEY}) AS got`;
+      if (!got) return { quoteReminders: 0, partsLate: 0, photosPurged: 0, draftsPurged: 0, stuckMessages: 0, skipped: true };
+      return runAll(now, storage);
+    },
+    { timeout: 10 * 60_000, maxWait: 10_000 },
+  );
+}

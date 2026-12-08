@@ -14,7 +14,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const KL_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 /** Epoch ms of the end of the Asia/Kuala_Lumpur calendar day containing `d`. */
-function endOfKlDay(d: Date): number {
+export function endOfKlDay(d: Date): number {
   const klDayStart = Math.floor((d.getTime() + KL_OFFSET_MS) / DAY_MS) * DAY_MS;
   return klDayStart + DAY_MS - KL_OFFSET_MS;
 }
