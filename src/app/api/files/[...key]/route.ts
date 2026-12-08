@@ -4,7 +4,12 @@ import { LocalDiskStorage, verifySignature } from "@/server/storage";
 /** Serves LocalDiskStorage objects; requires a valid, unexpired HMAC signature. */
 export async function GET(req: Request, ctx: { params: Promise<{ key: string[] }> }) {
   const { key: parts } = await ctx.params;
-  const key = parts.map(decodeURIComponent).join("/");
+  let key: string;
+  try {
+    key = parts.map(decodeURIComponent).join("/");
+  } catch {
+    return new NextResponse("Tiada", { status: 404 });
+  }
   const url = new URL(req.url);
   const exp = Number(url.searchParams.get("exp"));
   const sig = url.searchParams.get("sig") ?? "";

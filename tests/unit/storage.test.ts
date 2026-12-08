@@ -69,3 +69,16 @@ describe("FakeStorage and keys", () => {
     expect(makeObjectKey("BEFORE", new Date("2026-12-07T00:00:00Z"), "u-1")).toBe("before/2026/12/u-1.jpg");
   });
 });
+
+describe("fail closed and files route", () => {
+  test("empty secret never verifies or signs", async () => {
+    expect(() => signKey("k.jpg", 9999999999, "")).toThrow();
+    expect(verifySignature("k.jpg", 9999999999, "anything", "")).toBe(false);
+    await expect(new LocalDiskStorage("/tmp/x", "").signedUrl("k.jpg", 60)).rejects.toThrow();
+  });
+  test("malformed percent-encoding gives 404, not 500", async () => {
+    const { GET } = await import("@/app/api/files/[...key]/route");
+    const res = await GET(new Request("http://x/api/files/%E0%A4%A?exp=1&sig=a"), { params: Promise.resolve({ key: ["%E0%A4%A"] }) });
+    expect(res.status).toBe(404);
+  });
+});

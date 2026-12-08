@@ -31,12 +31,13 @@ export function PatternPad({ onChange }: { onChange: (secret: DeviceSecret | nul
     return { x: ((e.clientX - r.left) / r.width) * SIZE, y: ((e.clientY - r.top) / r.height) * SIZE };
   }
   function hit(p: { x: number; y: number }) {
-    for (let i = 0; i < 9; i++) {
-      const c = center(i);
-      if (Math.hypot(c.x - p.x, c.y - p.y) <= HIT && !live.current.includes(i)) {
-        live.current = [...live.current, i];
-        setPoints(live.current);
-      }
+    const last = live.current.length ? center(live.current[live.current.length - 1]) : p;
+    const crossed = Array.from({ length: 9 }, (_, i) => i)
+      .filter((i) => !live.current.includes(i) && Math.hypot(center(i).x - p.x, center(i).y - p.y) <= HIT)
+      .sort((a, b) => Math.hypot(center(a).x - last.x, center(a).y - last.y) - Math.hypot(center(b).x - last.x, center(b).y - last.y));
+    if (crossed.length) {
+      live.current = [...live.current, ...crossed];
+      setPoints(live.current);
     }
   }
   function down(e: React.PointerEvent) {

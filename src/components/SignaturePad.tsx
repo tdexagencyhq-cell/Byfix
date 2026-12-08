@@ -5,6 +5,7 @@ export function SignaturePad({ onChange }: { onChange: (pngDataUrl: string | nul
   const canvas = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
   const dirty = useRef(false);
+  const activeId = useRef<number | null>(null);
   const [empty, setEmpty] = useState(true);
 
   function pt(e: React.PointerEvent<HTMLCanvasElement>) {
@@ -13,7 +14,9 @@ export function SignaturePad({ onChange }: { onChange: (pngDataUrl: string | nul
     return { x: ((e.clientX - r.left) / r.width) * c.width, y: ((e.clientY - r.top) / r.height) * c.height };
   }
   function down(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (drawing.current) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    activeId.current = e.pointerId;
     drawing.current = true;
     const ctx = canvas.current!.getContext("2d")!;
     ctx.lineWidth = 3;
@@ -28,15 +31,16 @@ export function SignaturePad({ onChange }: { onChange: (pngDataUrl: string | nul
     dirty.current = true;
   }
   function move(e: React.PointerEvent<HTMLCanvasElement>) {
-    if (!drawing.current) return;
+    if (!drawing.current || e.pointerId !== activeId.current) return;
     const ctx = canvas.current!.getContext("2d")!;
     const p = pt(e);
     ctx.lineTo(p.x, p.y);
     ctx.stroke();
   }
-  function up() {
-    if (!drawing.current) return;
+  function up(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (!drawing.current || e.pointerId !== activeId.current) return;
     drawing.current = false;
+    activeId.current = null;
     if (dirty.current) {
       setEmpty(false);
       onChange(canvas.current!.toDataURL("image/png"));

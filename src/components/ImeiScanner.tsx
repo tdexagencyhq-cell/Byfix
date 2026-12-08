@@ -13,7 +13,14 @@ export function ImeiScanner({ onResult }: { onResult: (imei: string) => void }) 
   useEffect(() => {
     onResultRef.current = onResult;
   });
-  useEffect(() => () => stop.current?.(), []);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      stop.current?.();
+    };
+  }, []);
 
   const invalid = touched && value.length > 0 && !isValidImei(value);
 
@@ -51,8 +58,13 @@ export function ImeiScanner({ onResult }: { onResult: (imei: string) => void }) 
           }
         },
       );
+      if (!mounted.current) {
+        controls.stop();
+        return;
+      }
       stop.current = () => controls.stop();
     } catch {
+      if (!mounted.current) return;
       setScanning(false);
       setNote("Kamera tidak dapat dibuka. Sila masukkan IMEI secara manual.");
     }

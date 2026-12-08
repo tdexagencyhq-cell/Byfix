@@ -2,18 +2,23 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getStaff } from "@/server/session";
 import { getStorage, makeObjectKey } from "@/server/storage";
-import { validateUpload } from "@/server/upload-validation";
+import { MAX_UPLOAD_BYTES, validateUpload } from "@/server/upload-validation";
 
 /**
  * Hook point for upload authorization. Currently only logged-in staff are allowed;
  * Task 10 extends this to accept a public check-in upload token.
  */
-export async function authorizeUpload(): Promise<boolean> {
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- Task 10 will read the request for an upload token
+export async function authorizeUpload(_req: Request): Promise<boolean> {
   return (await getStaff()) !== null;
 }
 
 export async function POST(req: Request) {
-  if (!(await authorizeUpload())) return NextResponse.json({ error: "Tidak dibenarkan" }, { status: 401 });
+  if (!(await authorizeUpload(req))) return NextResponse.json({ error: "Tidak dibenarkan" }, { status: 401 });
+  const len = Number(req.headers.get("content-length"));
+  if (Number.isFinite(len) && len > MAX_UPLOAD_BYTES + 64 * 1024) {
+    return NextResponse.json({ error: "Fail melebihi 5 MB" }, { status: 413 });
+  }
   let form: FormData;
   try {
     form = await req.formData();

@@ -5,7 +5,7 @@ import { resizeImage } from "@/lib/resize-image";
 export type Phase = "BEFORE" | "AFTER" | "QUOTE";
 export type Uploader = (blob: Blob, phase: Phase) => Promise<string>;
 
-type Item = { id: number; status: "uploading" | "done" | "failed"; blob?: Blob; key?: string };
+type Item = { id: number; status: "uploading" | "done" | "failed" | "unsupported"; blob?: Blob; key?: string };
 
 export const defaultUploader: Uploader = async (blob, phase) => {
   const fd = new FormData();
@@ -65,13 +65,14 @@ export function PhotoCapture({
     try {
       blob = await resizeImage(file);
     } catch {
-      patch(id, { status: "failed" });
+      patch(id, { status: "unsupported" });
       return;
     }
     await upload(id, blob);
   }
 
-  const full = items.length >= required;
+  const full = items.filter((i) => i.status === "uploading" || i.status === "done").length >= required;
+  const remove = (id: number) => setItems((cur) => cur.filter((i) => i.id !== id));
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-4">
@@ -103,6 +104,14 @@ export function PhotoCapture({
             <span className="text-sm text-byfix-muted">Gambar {n + 1}</span>
             {i.status === "uploading" && <span className="text-sm text-byfix-warning">Memuat naik…</span>}
             {i.status === "done" && <span className="text-sm text-byfix-success" aria-label="Berjaya">✓</span>}
+            {i.status === "unsupported" && (
+              <span className="flex items-center gap-2">
+                <span role="alert" className="text-sm text-byfix-red">Format gambar tidak disokong, sila ambil semula</span>
+                <button type="button" onClick={() => remove(i.id)} className="min-h-11 rounded-lg border border-byfix-border px-3 text-sm text-byfix-white">
+                  Buang
+                </button>
+              </span>
+            )}
             {i.status === "failed" && (
               <button
                 type="button"

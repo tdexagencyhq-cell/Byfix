@@ -65,3 +65,16 @@ test("imei: manual sah dan tidak sah", async ({ page }) => {
   await expect(page.getByText("IMEI tidak sah")).toHaveCount(0);
   await expect(page.getByTestId("imei")).toHaveText("490154203237518");
 });
+
+test("photo capture: fail bukan gambar ditolak dan tidak menghalang", async ({ page }) => {
+  await page.goto("/dev/komponen");
+  const input = page.getByTestId("photo-input");
+  for (let i = 0; i < 4; i++) {
+    await input.setInputFiles({ name: "x.heic", mimeType: "text/plain", buffer: Buffer.from("bukan gambar") });
+  }
+  await expect(page.getByText("Format gambar tidak disokong, sila ambil semula")).toHaveCount(4);
+  await expect(page.getByRole("button", { name: "Ambil gambar" })).toBeEnabled();
+  await page.getByRole("button", { name: "Buang" }).first().click();
+  await expect(page.getByText("Format gambar tidak disokong, sila ambil semula")).toHaveCount(3);
+  await expect(page.getByText("0/3 gambar")).toBeVisible();
+});
