@@ -1,7 +1,7 @@
 import { test, expect, beforeEach, afterAll } from "vitest";
 import { prisma } from "@/server/db";
 import { FakeStorage } from "@/server/storage";
-import { submitDraft, confirmCheckin, draftView, listOpenDrafts, type ConfirmInput } from "@/server/checkin";
+import { submitDraft, confirmCheckin, draftView, listOpenDrafts, purgeStaleDrafts, type ConfirmInput } from "@/server/checkin";
 import { findOrCreateCustomer } from "@/server/customers";
 import { createTicket } from "@/server/tickets";
 import { NOTICE_VERSION } from "@/content/notis-privasi";
@@ -17,7 +17,7 @@ const form = {
 const confirmInput = (over: Partial<ConfirmInput> = {}): ConfirmInput => ({
   warrantyMonths: 3, etaDone: new Date("2026-12-12T10:00:00Z"), depositSen: 5000, depositMethod: "Tunai",
   imei: "356938035643809", checklist: Object.fromEntries(["Skrin", "Butang", "Kamera depan", "Kamera belakang", "Face ID/Cap jari", "Speaker", "Mic", "Port cas", "Badan/rangka"].map((k) => [k, "OK"])),
-  beforePhotoKeys: ["a", "b", "c"], ...over,
+  beforePhotoKeys: ["before/2026/12/a.jpg", "before/2026/12/b.jpg", "before/2026/12/c.jpg"], ...over,
 });
 
 beforeEach(resetDb);
@@ -62,7 +62,7 @@ test("confirm creates ticket, records consent, consumes draft; second confirm fa
 test("confirm needs 3 photos and failed confirm leaves the draft open", async () => {
   const staff = await makeStaff();
   const { draftId } = await submitDraft({ form, signaturePng: PNG, secret: null }, { storage });
-  await expect(confirmCheckin(draftId, confirmInput({ beforePhotoKeys: ["a", "b"] }), staff.id)).rejects.toThrow();
+  await expect(confirmCheckin(draftId, confirmInput({ beforePhotoKeys: ["before/x/a.jpg", "before/x/b.jpg"] }), staff.id)).rejects.toThrow();
   expect((await listOpenDrafts()).length).toBe(1);
 });
 
@@ -102,4 +102,33 @@ test("technician must hold TECHNICIAN role", async () => {
   const staff = await makeStaff();
   const { draftId } = await submitDraft({ form, signaturePng: PNG, secret: null }, { storage });
   await expect(confirmCheckin(draftId, confirmInput({ assignedTechId: staff.id }), staff.id)).rejects.toThrow("juruteknik");
+});
+
+test("after confirm the draft keeps no personal data or sealed secret", async () => {
+  const staff = await makeStaff();
+  const { draftId } = await submitDraft({ form: { ...form, passwordMode: "PIN" }, signaturePng: PNG, secret: { kind: "PIN", value: "7391" } }, { storage });
+  const r = await confirmCheckin(draftId, confirmInput(), staff.id);
+  const row = await prisma.checkinDraft.findUniqueOrThrow({ where: { id: draftId } });
+  const json = JSON.stringify(row.payload);
+  expect(json).not.toContain("secretSealed");
+  expect(json).not.toContain("Ali Bin Abu");
+  expect(row.payload).toEqual({ queueNo: "A001", ticketId: r.ticketId });
+});
+
+test("stale unconsumed drafts are purged with their signature, fresh ones stay", async () => {
+  const old = await submitDraft({ form, signaturePng: PNG, secret: null }, { storage, now: new Date(Date.now() - 25 * 3600e3) });
+  const fresh = await submitDraft({ form, signaturePng: PNG, secret: null }, { storage });
+  const oldKey = String(((await prisma.checkinDraft.findUniqueOrThrow({ where: { id: old.draftId } })).payload as Record<string, unknown>).signatureKey);
+  expect(await purgeStaleDrafts(new Date(), storage)).toBe(1);
+  expect(storage.objects.has(oldKey)).toBe(false);
+  expect(await prisma.checkinDraft.findUnique({ where: { id: old.draftId } })).toBeNull();
+  expect(await prisma.checkinDraft.findUnique({ where: { id: fresh.draftId } })).not.toBeNull();
+});
+
+test("photo keys must be before/ keys and distinct", async () => {
+  const staff = await makeStaff();
+  const { draftId } = await submitDraft({ form, signaturePng: PNG, secret: null }, { storage });
+  await expect(confirmCheckin(draftId, confirmInput({ beforePhotoKeys: ["after/1.jpg", "before/2.jpg", "before/3.jpg"] }), staff.id)).rejects.toThrow("Gambar SEBELUM");
+  await expect(confirmCheckin(draftId, confirmInput({ beforePhotoKeys: ["before/1.jpg", "before/1.jpg", "before/3.jpg"] }), staff.id)).rejects.toThrow("Gambar SEBELUM");
+  expect((await listOpenDrafts()).length).toBe(1);
 });

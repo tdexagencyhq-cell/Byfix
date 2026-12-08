@@ -35,3 +35,15 @@ test("auto-approve limit parsed to sen; alt phone normalized", () => {
   expect(r.ok && r.value.altPhone).toBe("60191112222");
   expect(parseDraftForm({ ...base, source: "FB", altPhone: "12" }, { customerExists: false }).ok).toBe(false);
 });
+
+test("problems are whitelisted and fields are length-capped", () => {
+  const ctx = { customerExists: true };
+  expect(parseDraftForm({ ...base, problems: ["<script>"] }, ctx).ok).toBe(false);
+  expect(parseDraftForm({ ...base, problems: ["Lain-lain: skrin hijau"] }, ctx).ok).toBe(true);
+  expect(parseDraftForm({ ...base, name: "a".repeat(101) }, ctx).ok).toBe(false);
+  expect(parseDraftForm({ ...base, email: "a".repeat(255) }, ctx).ok).toBe(false);
+  expect(parseDraftForm({ ...base, address: "a".repeat(301) }, ctx).ok).toBe(false);
+  expect(parseDraftForm({ ...base, howDamaged: "a".repeat(501) }, ctx).ok).toBe(false);
+  expect(parseDraftForm({ ...base, model: "a".repeat(81) }, ctx).ok).toBe(false);
+  expect(parseDraftForm({ ...base, altRelation: "a".repeat(41) }, ctx).ok).toBe(false);
+});

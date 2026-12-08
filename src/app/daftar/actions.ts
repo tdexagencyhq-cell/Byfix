@@ -5,14 +5,17 @@ import { maskName } from "@/domain/otp";
 import { requestOtp, verifyOtp, readCheckinProfile, type CheckinProfile } from "@/server/otp";
 import { submitDraft, type SubmitDraftInput } from "@/server/checkin";
 import { listModels } from "@/server/price-list";
+import { allowGlobal, BUSY_MESSAGE } from "@/server/public-limiter";
 import type { DeviceSecret } from "@/domain/password-vault";
 
+const TEN_MIN = 10 * 60_000;
 type Err = { ok: false; error: string };
 
 /** Only the masked name is returned for a known phone: no personal data before OTP verification. */
 export async function lookupPhoneAction(
   phone: string,
 ): Promise<Err | { ok: true; phone: string; known: false } | { ok: true; phone: string; known: true; masked: string }> {
+  if (!allowGlobal("phone", 60, TEN_MIN)) return { ok: false, error: BUSY_MESSAGE };
   const n = normalizePhone(phone);
   if (!n) return { ok: false, error: "Nombor telefon tidak sah" };
   const c = await prisma.customer.findUnique({ where: { phone: n }, select: { name: true } });
@@ -21,6 +24,7 @@ export async function lookupPhoneAction(
 }
 
 export async function sendOtpAction(phone: string): Promise<{ ok: true } | Err> {
+  if (!allowGlobal("phone", 60, TEN_MIN)) return { ok: false, error: BUSY_MESSAGE };
   const n = normalizePhone(phone);
   if (!n) return { ok: false, error: "Nombor telefon tidak sah" };
   // Only registered customers get a code; the answer is the same either way.
@@ -58,10 +62,14 @@ export async function submitCheckinDraft(
   secret: DeviceSecret | null,
   otpToken: string | null,
 ): Promise<{ ok: true; draftId: string; queueNo: string } | Err> {
+  if (!allowGlobal("submit", 30, TEN_MIN)) return { ok: false, error: BUSY_MESSAGE };
   try {
     const r = await submitDraft({ form, signaturePng, secret, otpToken });
     return { ok: true, ...r };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "Hantar gagal" };
+    // Only validation messages are public; anything else is logged and hidden.
+    if (e instanceof Error && (e as { isCheckinError?: boolean }).isCheckinError) return { ok: false, error: e.message };
+    console.error("submitCheckinDraft failed", e);
+    return { ok: false, error: "Hantar gagal, sila cuba lagi" };
   }
 }

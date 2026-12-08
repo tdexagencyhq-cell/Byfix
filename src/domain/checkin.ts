@@ -78,6 +78,22 @@ export interface ParsedDraft {
   passwordMode: "CORAK" | "PIN" | "TIDAK_BERI";
 }
 
+export const LIMITS = { name: 100, email: 254, address: 300, howDamaged: 500, model: 80, brand: 80, altRelation: 40, other: 100 } as const;
+
+/** Validation failures that are safe to show to the public. */
+export class CheckinError extends Error {
+  readonly isCheckinError = true;
+  constructor(message: string) {
+    super(message);
+    this.name = "CheckinError";
+  }
+}
+
+const PROBLEM_OTHER_PREFIX = "Lain-lain: ";
+function problemAllowed(p: string): boolean {
+  return (PROBLEMS as readonly string[]).includes(p) || (p.startsWith(PROBLEM_OTHER_PREFIX) && p.length <= PROBLEM_OTHER_PREFIX.length + LIMITS.other);
+}
+
 type Result = { ok: true; value: ParsedDraft } | { ok: false; error: string };
 const fail = (error: string): Result => ({ ok: false, error });
 const t = (s: string | undefined) => (s ?? "").trim();
@@ -89,6 +105,14 @@ export function parseDraftForm(f: RawDraftForm, ctx: { customerExists: boolean }
   if (!name) return fail("Sila isi nama");
   if (!t(f.brand) || !t(f.model)) return fail("Sila pilih jenama dan model");
   if (!f.problems?.length) return fail("Sila pilih sekurang-kurangnya satu masalah");
+  if (f.problems.length > PROBLEMS.length || !f.problems.every((p) => typeof p === "string" && problemAllowed(p))) return fail("Masalah tidak sah");
+  if (name.length > LIMITS.name) return fail("Nama terlalu panjang");
+  if (t(f.email).length > LIMITS.email) return fail("Emel terlalu panjang");
+  if (t(f.address).length > LIMITS.address) return fail("Alamat terlalu panjang");
+  if (t(f.howDamaged).length > LIMITS.howDamaged) return fail("Penerangan kerosakan terlalu panjang");
+  if (t(f.model).length > LIMITS.model || t(f.brand).length > LIMITS.brand) return fail("Jenama atau model terlalu panjang");
+  if (t(f.altRelation).length > LIMITS.altRelation) return fail("Hubungan terlalu panjang");
+  if (t(f.sourceOther).length > LIMITS.other) return fail("Sumber terlalu panjang");
   if (!["YA", "TIDAK", "TAK_PASTI"].includes(f.wasWet)) return fail("Sila jawab soalan air");
   if (!["CORAK", "PIN", "TIDAK_BERI"].includes(f.passwordMode)) return fail("Sila pilih pilihan password");
 

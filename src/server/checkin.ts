@@ -8,7 +8,7 @@ import { isReturningCustomer } from "./customers";
 import { recordConsent } from "./consent";
 import { audit } from "./audit";
 import { NOTICE_VERSION } from "@/content/notis-privasi";
-import { CHECKLIST_ITEMS, DEPOSIT_METHODS, WARRANTY_OPTIONS, klDayStart, parseDraftForm, queueNumber, type ParsedDraft, type RawDraftForm } from "@/domain/checkin";
+import { CheckinError, CHECKLIST_ITEMS, DEPOSIT_METHODS, WARRANTY_OPTIONS, klDayStart, parseDraftForm, queueNumber, type ParsedDraft, type RawDraftForm } from "@/domain/checkin";
 import { normalizePhone } from "@/domain/phone";
 import { diagnosisFeeSen } from "@/domain/fees";
 import { openSecret, sealSecret, type DeviceSecret } from "@/domain/password-vault";
@@ -35,9 +35,9 @@ const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
 const MAX_SIGNATURE_BYTES = 512 * 1024;
 
 function decodeSignature(dataUrl: string): Buffer {
-  if (!dataUrl.startsWith(PNG_PREFIX)) throw new Error("Tandatangan tidak sah");
+  if (!dataUrl.startsWith(PNG_PREFIX)) throw new CheckinError("Tandatangan tidak sah");
   const buf = Buffer.from(dataUrl.slice(PNG_PREFIX.length), "base64");
-  if (buf.length < 8 || buf.length > MAX_SIGNATURE_BYTES || !buf.subarray(0, 4).equals(PNG_MAGIC)) throw new Error("Tandatangan tidak sah");
+  if (buf.length < 8 || buf.length > MAX_SIGNATURE_BYTES || !buf.subarray(0, 4).equals(PNG_MAGIC)) throw new CheckinError("Tandatangan tidak sah");
   return buf;
 }
 
@@ -59,17 +59,18 @@ export async function submitDraft(
   const phone = normalizePhone(input.form.phone ?? "");
   const existing = phone ? await prisma.customer.findUnique({ where: { phone } }) : null;
   const parsed = parseDraftForm({ ...input.form, hasSignature: !!input.signaturePng }, { customerExists: !!existing });
-  if (!parsed.ok) throw new Error(parsed.error);
+  if (!parsed.ok) throw new CheckinError(parsed.error);
   const png = decodeSignature(input.signaturePng!);
 
   let secretSealed: string | undefined;
   if (parsed.value.passwordMode !== "TIDAK_BERI") {
-    if (!input.secret) throw new Error("Sila masukkan password atau corak");
+    if (!input.secret) throw new CheckinError("Sila masukkan password atau corak");
     secretSealed = sealSecret(input.secret, vaultKey());
   }
 
-  const yyyy = now.getUTCFullYear();
-  const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
+  const kl = new Date(now.getTime() + 8 * 3600_000); // Asia/Kuala_Lumpur (UTC+8, no DST)
+  const yyyy = kl.getUTCFullYear();
+  const mm = String(kl.getUTCMonth() + 1).padStart(2, "0");
   const signatureKey = `signature/${yyyy}/${mm}/${randomUUID()}.png`;
   await storage.put(signatureKey, png, "image/png");
 
@@ -196,6 +197,9 @@ export async function confirmCheckin(draftId: string, input: ConfirmInput, staff
   if (!(input.etaDone instanceof Date) || Number.isNaN(input.etaDone.getTime())) throw new Error("Sila isi anggaran siap");
   for (const k of CHECKLIST_ITEMS) if (!CHECK_VALUES.includes(input.checklist[k])) throw new Error(`Sila isi senarai semak: ${k}`);
 
+  const keys = input.beforePhotoKeys.filter(Boolean);
+  if (new Set(keys).size !== keys.length || !keys.every((k) => k.startsWith("before/"))) throw new Error("Gambar SEBELUM tidak sah");
+
   const existing = await prisma.customer.findUnique({ where: { phone: p.phone } });
   const linked = !!existing && p.verifiedCustomerId === existing.id;
   if (existing && !linked) {
@@ -216,9 +220,10 @@ export async function confirmCheckin(draftId: string, input: ConfirmInput, staff
   // Claim the draft first so two counters cannot confirm it twice; release on failure.
   const claim = await prisma.checkinDraft.updateMany({ where: { id: draftId, consumedAt: null }, data: { consumedAt: new Date() } });
   if (claim.count !== 1) throw new Error("Draf sudah disahkan");
+  let ticket;
   try {
     const secret = p.secretSealed ? openSecret(p.secretSealed, vaultKey()) : undefined;
-    const ticket = await createTicket(
+    ticket = await createTicket(
       {
         phone: p.phone,
         name: p.name,
@@ -246,17 +251,52 @@ export async function confirmCheckin(draftId: string, input: ConfirmInput, staff
         checklist: input.checklist,
         termsAcceptedAt: new Date(p.termsAcceptedAt),
         signatureKey: p.signatureKey,
-        beforePhotoKeys: input.beforePhotoKeys,
+        beforePhotoKeys: keys,
       },
       staffId,
     );
-    const at = new Date(p.consentAt);
-    await recordConsent(ticket.customerId, "SERVICE", true, "CHECKIN", { noticeVersion: p.noticeVersion, at });
-    await recordConsent(ticket.customerId, "MARKETING", p.consentMarketing, "CHECKIN", { noticeVersion: p.noticeVersion, at });
-    if (existing && !linked) await audit(staffId, "LINK_CUSTOMER_IN_PERSON", draftId);
-    return { ticketId: ticket.id, number: ticket.number };
   } catch (e) {
+    // Only a failed createTicket releases the draft; once a ticket exists it must never be re-confirmable.
     await prisma.checkinDraft.updateMany({ where: { id: draftId }, data: { consumedAt: null } });
     throw e;
   }
+
+  // Best-effort follow-ups: a failure here is logged, never retried into a duplicate ticket.
+  const at = new Date(p.consentAt);
+  try {
+    await recordConsent(ticket.customerId, "SERVICE", true, "CHECKIN", { noticeVersion: p.noticeVersion, at });
+    await recordConsent(ticket.customerId, "MARKETING", p.consentMarketing, "CHECKIN", { noticeVersion: p.noticeVersion, at });
+  } catch (e) {
+    console.error("recordConsent failed", ticket.id, e);
+  }
+  try {
+    if (existing && !linked) await audit(staffId, "LINK_CUSTOMER_IN_PERSON", draftId);
+  } catch (e) {
+    console.error("audit failed", ticket.id, e);
+  }
+  try {
+    // Data minimisation: drop personal data and the sealed secret from the consumed draft.
+    await prisma.checkinDraft.update({
+      where: { id: draftId },
+      data: { payload: { queueNo: p.queueNo, ticketId: ticket.id } as Prisma.InputJsonValue },
+    });
+  } catch (e) {
+    console.error("draft scrub failed", draftId, e);
+  }
+  return { ticketId: ticket.id, number: ticket.number };
+}
+
+const STALE_DRAFT_MS = 24 * 3600_000;
+
+/** Deletes unconsumed drafts older than 24 h together with their signature objects. Called by the Task 16 job runner. */
+export async function purgeStaleDrafts(now: Date = new Date(), storage: Storage = getStorage()): Promise<number> {
+  const stale = await prisma.checkinDraft.findMany({
+    where: { consumedAt: null, createdAt: { lt: new Date(now.getTime() - STALE_DRAFT_MS) } },
+  });
+  for (const d of stale) {
+    const key = (d.payload as unknown as Partial<DraftPayload>).signatureKey;
+    if (key) await storage.delete(key);
+  }
+  if (stale.length) await prisma.checkinDraft.deleteMany({ where: { id: { in: stale.map((d) => d.id) } } });
+  return stale.length;
 }
