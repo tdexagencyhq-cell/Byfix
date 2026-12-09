@@ -241,7 +241,7 @@ Byfix ialah *pengguna data* (data user). Sistem mesti menyokong:
 - **Panel tepi tiket** dengan butang pantas: WhatsApp, Panggil, Nota, Tukar status + sejarah aktiviti; penapis "Lewat".
 - **Amaran & override bersebab:** amaran (pernah komplen, claim berulang, kesan air, IMEI didaftar pemilik lain, tiket aktif) perlu ditekan "Faham"; syarat gambar wajib boleh di-override oleh manager/owner sahaja dengan sebab ≥10 aksara, direkod dalam log audit. Syarat bayaran, password, ETA part dan kelulusan tidak boleh di-override.
 - **Giliran + paparan TV di kedai:** nombor giliran A001…, butang "Panggil seterusnya", TV tunjuk nombor dilayan, seterusnya, dan nombor tiket siap diambil (tiada nama — PDPA).
-- Ditangguh ke Fasa 2: AI assistant, kanban lead dengan suhu (Panas/Suam/Sejuk), follow-up berjadual H+N.
+- Ditangguh ke Fasa 2: AI assistant, peringkat lead (menggantikan suhu Panas/Suam/Sejuk — lihat §9 Lead & Iklan), follow-up berjadual H+N.
 
 ## 8. Sambungan luar
 
@@ -257,7 +257,13 @@ Byfix ialah *pengguna data* (data user). Sistem mesti menyokong:
 
 - **Apps customer:** log masuk dengan nombor telefon (OTP), lihat semua tiket & waranti, bayar online, approve sebut harga, **point** (kumpul & tebus), semak harga part + upah ("dari RM X" — harga sebenar selepas diagnosis), buat aduan/claim sendiri, booking slot, follow-up automatik (waranti nak tamat, pemeriksaan bateri 12 bulan, customer lama tak datang), broadcast ikut model fon. Dibungkus jadi apps Play Store / App Store.
 - **Jualan:** kedai aksesori & tempered glass (add-on semasa check-in/pickup), order part & aksesori, **drive-thru** (order → "Siap diambil" → customer tekan "Saya dah sampai" + nombor plat → staf dapat alert → serah ikut QR pickup), kiosk/QR di rak kedai.
-- **Lead & AI WhatsApp (Fasa 2):** AI jawab soalan harga dari senarai harga Byfix 24/7 (termasuk Jumaat), tawar slot/link check-in, rekod lead (model, masalah, sumber), follow-up jika tak datang, lead → tiket. Sumber utama customer Byfix: **regular & kenalan**, kemudian **TikTok**; FB ads makin kurang. Atribusi TikTok melalui link WhatsApp dengan teks/kod berbeza bagi setiap video atau bio. Bukan pipeline quotation panjang ala CRM jualan B2B.
+- **Lead & Iklan (Fasa 2 — dipersetujui owner 9 Dis 2026).** Dibina di atas inbox bersama Fasa 1. Sumber utama customer Byfix: **regular & kenalan**, kemudian **TikTok**; FB ads makin kurang. Bukan pipeline quotation panjang ala CRM jualan B2B.
+  1. **Peringkat lead pada perbualan inbox** (menggantikan suhu Panas/Suam/Sejuk): *Baru tanya → Dah bagi harga → Janji datang → Datang → Hilang*. "Datang" ditanda automatik bila tiket dibuat untuk nombor itu (closing sebenar, bukan tanda manual). Rekod lead: model, masalah, sumber, staf. Follow-up jika "Janji datang" tak muncul dalam H+N hari.
+  2. **Atribusi iklan → jualan.** Meta Click-to-WhatsApp: simpan data `referral` (ID iklan/kempen) dari webhook pada perbualan, rantaikan perbualan → tiket → bayaran. Kos iklan ditarik dari Meta Marketing API → laporan per iklan: kos per chat, kos per lead, kos per tiket, hasil (RM) dan ROAS. TikTok: link WhatsApp dengan mesej awal berkod (cth. `Hi Byfix [TT1]`) bagi setiap video/bio; kos TikTok dimasukkan manual atau melalui TikTok API kemudian.
+  3. **KPI respon staf:** masa sehingga chat diambil & dibalas pertama, kadar lead → tiket, ikut staf dan ikut hari; dipaparkan kepada owner/manager.
+  4. **AI balas 24 jam (terhad):** jawab soalan harga dari senarai harga Byfix sahaja (termasuk pilihan gred OLED/Incell + jaminan), semak status tiket untuk nombor itu, hantar link check-in. Tak boleh janji harga di luar senarai, diskaun atau keputusan claim — diserahkan kepada staf dengan nota ringkas. Semua jawapan AI ditanda dalam inbox. Owner boleh matikan AI bila-bila masa. **Keputusan owner diperlukan sebelum AI dihidupkan.**
+  - Tidak diambil: agihan lead ikut giliran (round-robin) — tidak perlu dengan 1 admin media sosial + manager; dinilai semula jika pasukan sales ≥ 3 orang.
+  - Diperlukan daripada owner: akses akaun Meta Ads (Business Manager) untuk kos iklan; keputusan AI.
 - **Referral dinaikkan ke Fasa 2** (bersama point), kerana regular & kenalan ialah sumber terbesar.
 - Kemudian: Trade-in, semakan IMEI, tempahan Lalamove API.
 
