@@ -6,7 +6,7 @@ import { getStorage } from "@/server/storage";
 import { lookupPrices } from "@/server/price-list";
 import { getTimeline, statusOptions } from "@/server/board";
 import { ticketWarnings } from "@/server/warnings";
-import { quotePath, ticketCharge, type GradeOption } from "@/server/quotes";
+import { ticketCharge, type GradeOption } from "@/server/quotes";
 import { canViewPassword, can } from "@/domain/permissions";
 import { formatRM } from "@/domain/money";
 import { formatPhone } from "@/domain/phone";
@@ -117,9 +117,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                 {q.decidedBy?.startsWith("staf:") && <p className="text-sm text-byfix-muted">Direkod oleh staf bagi pihak pelanggan</p>}
                 {!q.autoApproved && !q.decision && (
                   <>
-                    <p className="text-sm text-byfix-muted">
-                      Pautan pelanggan: <Link href={quotePath(q.token, t.customer.phone)} className="underline">{`/q/${q.token.slice(0, 6)}…`}</Link>
-                    </p>
+                    <p className="text-sm text-byfix-muted">Pautan kelulusan dihantar ke WhatsApp pelanggan. Keputusan melalui telefon direkod di bawah (wajib nota).</p>
                     {can(staff.roles, "ticket.quote") && (
                       <QuoteStaffActions
                         ticketId={t.id}

@@ -1,4 +1,6 @@
-import { test, expect, beforeEach, afterAll } from "vitest";
+import { describe, test, expect, beforeEach, afterAll } from "vitest";
+import { decideQuoteAction } from "@/app/q/[token]/actions";
+import { resetPublicLimiter } from "@/server/public-limiter";
 import { prisma } from "@/server/db";
 import { createTicket, changeStatus, getTicket, setTicketEventHandler } from "@/server/tickets";
 import {
@@ -332,4 +334,37 @@ test("quote media cannot reuse a key already on a quote", async () => {
   const t = await ticketWith({ autoApproveLimitSen: 100000 });
   await createQuote(t.id, techId, { items: [{ label: "x", priceSen: 1 }], mediaKeys: ["quote/2026/12/m1.jpg"] });
   await expect(createQuote(t.id, techId, { items: [{ label: "x", priceSen: 1 }], mediaKeys: ["quote/2026/12/m1.jpg"] })).rejects.toThrow("sudah digunakan");
+});
+
+describe("typed number on /q (no signed link)", () => {
+  test("must match the ticket's primary or alternate number; decision recorded with that number", async () => {
+    const { q } = await quoteNeedingApproval({ altPhone: "013-999 8888" });
+    await expect(decideQuote(q.token, "SETUJU", "60199999999", null, new Date(), { typed: true })).rejects.toThrow(
+      "Nombor tidak sepadan dengan tiket ini",
+    );
+    expect((await prisma.quote.findUniqueOrThrow({ where: { id: q.id } })).decision).toBeNull();
+    const r = await decideQuote(q.token, "SETUJU", "60139998888", null, new Date(), { typed: true });
+    expect(r.changed).toBe(true);
+    expect(r.quote.decidedBy).toBe("60139998888");
+  });
+
+  test("action: wrong typed number is refused and guessing is rate-limited per quote", async () => {
+    resetPublicLimiter();
+    const { q } = await quoteNeedingApproval();
+    const tries = [];
+    for (let i = 0; i < 6; i++) tries.push(await decideQuoteAction(q.token, "TOLAK", { signedN: null, typedPhone: `01999999${i}0`, optionId: null }));
+    expect(tries.slice(0, 5).every((r) => !r.ok && r.error === "Nombor tidak sepadan dengan tiket ini")).toBe(true);
+    expect(tries[5]).toEqual({ ok: false, error: "Sistem sibuk, sila cuba sebentar lagi" });
+    resetPublicLimiter();
+    const ok = await decideQuoteAction(q.token, "TOLAK", { signedN: null, typedPhone: "012-345 6789", optionId: null });
+    expect(ok).toEqual({ ok: true, changed: true });
+    expect((await prisma.quote.findUniqueOrThrow({ where: { id: q.id } })).decidedBy).toBe("60123456789");
+  });
+
+  test("action: a signed link records the signed number without typing", async () => {
+    resetPublicLimiter();
+    const { q } = await quoteNeedingApproval();
+    const r = await decideQuoteAction(q.token, "SETUJU", { signedN: signQuotePhone(q.token, "60123456789"), typedPhone: "", optionId: null });
+    expect(r).toEqual({ ok: true, changed: true });
+  });
 });

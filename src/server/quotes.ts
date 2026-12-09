@@ -381,15 +381,28 @@ async function decideCore(
   return { changed: result.changed, quote: result.quote };
 }
 
+export const TYPED_MISMATCH = "Nombor tidak sepadan dengan tiket ini";
+
+/** A typed (unsigned) number must be the ticket's primary or alternate number, already normalized. */
+async function typedPhoneMatches(ticketId: string, phone: string): Promise<boolean> {
+  if (!phone) return false;
+  const t = await prisma.ticket.findUnique({ where: { id: ticketId }, select: { altPhone: true, customer: { select: { phone: true } } } });
+  return !!t && (t.customer.phone === phone || t.altPhone === phone);
+}
+
 export async function decideQuote(
   token: string,
   decision: QuoteDecision,
   byPhone: string,
   chosenOptionId?: string | null,
   now = new Date(),
+  opts: { typed?: boolean } = {},
 ): Promise<{ changed: boolean; quote: Quote }> {
   const q = await prisma.quote.findUnique({ where: { token } });
   if (!q) throw new QuoteError("Pautan tidak sah");
+  if (opts.typed && decision !== "NAK_BERCAKAP" && !(await typedPhoneMatches(q.ticketId, byPhone))) {
+    throw new QuoteError(TYPED_MISMATCH);
+  }
 
   if (decision === "NAK_BERCAKAP") {
     if (q.decision !== null) return { changed: false, quote: q };

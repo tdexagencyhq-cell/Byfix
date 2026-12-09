@@ -139,6 +139,8 @@ test("aliran tiket: sebut harga, kelulusan pelanggan, QC, bayaran, selesai", asy
   mainToken = quote.token;
   await page.reload();
   await expect(page.getByText("Menunggu kelulusan").first()).toBeVisible();
+  // Staff never get a customer approval link (they record phone decisions with a note instead).
+  await expect(page.locator('a[href^="/q/"]')).toHaveCount(0);
 
   // customer opens the signed link in a fresh context
   const ctx = await browser.newContext();

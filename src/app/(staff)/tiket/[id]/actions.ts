@@ -8,7 +8,7 @@ import { changeStatus } from "@/server/tickets";
 import { overrideGuard } from "@/server/overrides";
 import { acknowledgeWarning } from "@/server/warnings";
 import { resendMessage } from "@/server/notifications";
-import { addAfterPhotos, addNote, createQuote, quotePath, recordPayment, revealPassword, staffDecideQuote, withdrawQuote, type PaymentMethod } from "@/server/quotes";
+import { addAfterPhotos, addNote, createQuote, recordPayment, revealPassword, staffDecideQuote, withdrawQuote, type PaymentMethod } from "@/server/quotes";
 import { getTimeline, statusOptions, type StatusOption, type TimelineItem } from "@/server/board";
 import { parsePriceSen } from "@/domain/price";
 import { STATUS_LABEL, type TicketStatus } from "@/domain/status";
@@ -97,7 +97,7 @@ export async function changeStatusAction(
 export async function createQuoteAction(
   ticketId: string,
   input: { items: { label: string; priceRm: string }[]; mediaKeys: string[]; gradeOptionIds: string[] },
-): Promise<{ ok: true; path: string } | Err> {
+): Promise<{ ok: true; autoApproved: boolean } | Err> {
   const staff = await requireStaff("ticket.quote");
   try {
     const items = input.items.map((i) => {
@@ -108,8 +108,8 @@ export async function createQuoteAction(
     const q = await createQuote(ticketId, staff.id, { items, mediaKeys: input.mediaKeys, gradeOptionIds: input.gradeOptionIds });
     revalidatePath("/papan");
     revalidatePath(`/tiket/${ticketId}`);
-    const c = await prisma.ticket.findUniqueOrThrow({ where: { id: ticketId }, select: { customer: { select: { phone: true } } } });
-    return { ok: true, path: quotePath(q.token, c.customer.phone) };
+    // No customer link is returned to staff: the customer decides from WhatsApp, staff record calls via staffDecideQuote.
+    return { ok: true, autoApproved: q.autoApproved };
   } catch (e) {
     return msg(e);
   }

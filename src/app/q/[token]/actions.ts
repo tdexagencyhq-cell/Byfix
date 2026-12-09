@@ -21,9 +21,12 @@ export async function decideQuoteAction(
   try {
     if (!["SETUJU", "TOLAK", "NAK_BERCAKAP"].includes(decision)) throw new QuoteError("Pilihan tidak sah");
     const t = String(token);
-    const phone = verifyQuotePhone(t, input.signedN) ?? normalizePhone(String(input.typedPhone ?? ""));
+    const signed = verifyQuotePhone(t, input.signedN);
+    const phone = signed ?? normalizePhone(String(input.typedPhone ?? ""));
     if (!phone && decision !== "NAK_BERCAKAP") throw new QuoteError("Sila masukkan nombor telefon anda yang sah");
-    const r = await decideQuote(t, decision, phone ?? "", input.optionId ? String(input.optionId) : null);
+    // Typed numbers are checked against the ticket; guessing is limited per quote link.
+    if (!signed && decision !== "NAK_BERCAKAP" && !allowGlobal(`quote-typed:${t}`, 5, TEN_MIN)) return { ok: false, error: BUSY_MESSAGE };
+    const r = await decideQuote(t, decision, phone ?? "", input.optionId ? String(input.optionId) : null, new Date(), { typed: !signed });
     return { ok: true, changed: r.changed };
   } catch (e) {
     if (e instanceof QuoteError) return { ok: false, error: e.message };

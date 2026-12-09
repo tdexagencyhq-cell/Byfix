@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
@@ -173,7 +172,7 @@ export function QuoteForm({ ticketId, gradeChoices }: { ticketId: string; gradeC
     const r = await createQuoteAction(ticketId, { items: rows, mediaKeys: media, gradeOptionIds: grades });
     setBusy(false);
     if (!r.ok) return setError(r.error);
-    setSent(r.path);
+    setSent(r.autoApproved ? "Sebut harga dihantar dan diluluskan automatik (dalam had pelanggan); pelanggan dimaklumkan melalui WhatsApp." : "Sebut harga dihantar kepada pelanggan melalui WhatsApp.");
     setRows([]);
     setGrades([]);
     router.refresh();
@@ -229,9 +228,7 @@ export function QuoteForm({ ticketId, gradeChoices }: { ticketId: string; gradeC
       <Button disabled={busy || rows.length === 0} onClick={send}>Hantar sebut harga</Button>
       {err(error)}
       {sent && (
-        <p role="status" className="text-byfix-success">
-          Sebut harga dihantar. Pautan pelanggan: <Link href={sent} className="underline">{sent.slice(0, 18)}…</Link>
-        </p>
+        <p role="status" className="text-byfix-success">{sent}</p>
       )}
     </div>
   );
