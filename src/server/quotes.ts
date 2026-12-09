@@ -325,8 +325,8 @@ async function decideCore(
     const t = await tx.ticket.findUniqueOrThrow({ where: { id: q.ticketId } });
     if (cur.autoApproved || t.status !== "MENUNGGU_KELULUSAN") throw new QuoteError(INACTIVE);
 
-    await tx.quote.update({
-      where: { id: q.id },
+    const claimed = await tx.quote.updateMany({
+      where: { id: q.id, decision: null },
       data: {
         decision,
         decidedBy: who.by,
@@ -339,6 +339,8 @@ async function decideCore(
         }),
       },
     });
+    // Lost to a withdrawal/decision committed in between: nothing changes.
+    if (claimed.count !== 1) return { changed: false, quote: await tx.quote.findUniqueOrThrow({ where: { id: q.id } }), event: null as TicketStatus | null };
     const stillPending = await tx.quote.count({ where: { ticketId: t.id, decision: null, autoApproved: false } });
     let event: TicketStatus | null = null;
     const data: Prisma.TicketUpdateManyMutationInput = {};
@@ -451,11 +453,15 @@ export async function withdrawQuote(quoteId: string, staffId: string, note: stri
   if (!text) throw new UserError("Nota diperlukan");
   const q = await prisma.quote.findUnique({ where: { id: quoteId } });
   if (!q) throw new UserError("Sebut harga tidak dijumpai");
-  const { count } = await prisma.quote.updateMany({
-    where: { id: quoteId, decision: null, autoApproved: false },
-    data: { decision: "TOLAK", decidedBy: `tarik:${staffId}`, decidedAt: now },
+  await prisma.$transaction(async (tx) => {
+    // Same ticket row lock as decideCore: a withdrawal and a customer decision are serialised, first one wins.
+    await tx.$queryRaw`SELECT id FROM "Ticket" WHERE id = ${q.ticketId} FOR UPDATE`;
+    const { count } = await tx.quote.updateMany({
+      where: { id: quoteId, decision: null, autoApproved: false },
+      data: { decision: "TOLAK", decidedBy: `tarik:${staffId}`, decidedAt: now },
+    });
+    if (count !== 1) throw new UserError("Sebut harga ini sudah diputuskan");
   });
-  if (count !== 1) throw new UserError("Sebut harga ini sudah diputuskan");
   await prisma.ticketNote.create({ data: { ticketId: q.ticketId, staffId, body: `Sebut harga ditarik balik: ${text}` } });
   await audit(staffId, `QUOTE_WITHDRAWN: ${text}`, quoteId);
 }

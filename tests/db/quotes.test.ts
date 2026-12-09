@@ -15,6 +15,7 @@ import {
   signQuotePhone,
   verifyQuotePhone,
   publicQuoteView,
+  approvedExtrasSen,
 } from "@/server/quotes";
 import { resetDb, makeStaff, validInput, addPhotos } from "./helpers";
 
@@ -367,4 +368,30 @@ describe("typed number on /q (no signed link)", () => {
     const r = await decideQuoteAction(q.token, "SETUJU", { signedN: signQuotePhone(q.token, "60123456789"), typedPhone: "", optionId: null });
     expect(r).toEqual({ ok: true, changed: true });
   });
+});
+
+test("withdraw vs customer approval race: exactly one wins and the bill matches", async () => {
+  for (let i = 0; i < 5; i++) {
+    await resetDb();
+    counterId = (await makeStaff("counter1")).id;
+    techId = (await prisma.staff.create({ data: { name: "t1", username: "t1", passwordHash: "x", roles: ["TECHNICIAN"] } })).id;
+    const { t, q } = await quoteNeedingApproval();
+    const [w, d] = await Promise.allSettled([withdrawQuote(q.id, techId, "pelanggan tarik balik"), decideQuote(q.token, "SETUJU", "60123456789")]);
+    const after = await prisma.quote.findUniqueOrThrow({ where: { id: q.id } });
+    const decided = d.status === "fulfilled" && d.value.changed;
+    expect(w.status === "fulfilled" ? 1 : 0).toBe(decided ? 0 : 1);
+    if (decided) {
+      expect(after).toMatchObject({ decision: "SETUJU", decidedBy: "60123456789" });
+      expect((await getTicket(t.id)).status).toBe("SEDANG_BAIKI");
+    } else {
+      expect(after.decidedBy?.startsWith("tarik:")).toBe(true);
+      expect(await approvedExtrasSen(t.id)).toBe(0);
+    }
+  }
+});
+
+test("a decided quote cannot be withdrawn", async () => {
+  const { q } = await quoteNeedingApproval();
+  await decideQuote(q.token, "SETUJU", "60123456789");
+  await expect(withdrawQuote(q.id, techId, "x")).rejects.toThrow("Sebut harga ini sudah diputuskan");
 });
