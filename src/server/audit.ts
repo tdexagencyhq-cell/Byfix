@@ -20,7 +20,11 @@ export type KnownAuditAction =
   | "OVERRIDE_GUARD"
   | "photos.purge"
   | "pdpa.incident"
-  | "pdpa.request";
+  | "pdpa.request"
+  | "staff.password.change"
+  | "staff.password.reset"
+  | "staff.reactivate"
+  | "staff.deactivate";
 
 export type AuditAction = KnownAuditAction | (string & Record<never, never>);
 

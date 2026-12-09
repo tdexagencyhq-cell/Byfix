@@ -34,6 +34,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
         {staff.roles.map((r) => (
           <Badge key={r}>{ROLE_LABELS[r]}</Badge>
         ))}
+        <Link href="/kata-laluan" className="text-byfix-muted underline">Tukar kata laluan</Link>
         <form action={logoutAction}>
           <Button type="submit" variant="secondary">Log keluar</Button>
         </form>

@@ -11,7 +11,8 @@ export function isSessionExpired(lastSeen: number, now: number = Date.now(), iss
 
 export const SESSION_COOKIE = "byfix_staff";
 
-export type SessionData = { staffId?: string; lastSeen?: number; issuedAt?: number };
+/** `sv` is the staff sessionVersion at login; a password change/reset bumps it and ends older sessions. */
+export type SessionData = { staffId?: string; lastSeen?: number; issuedAt?: number; sv?: number };
 
 export function sessionOptions() {
   const password = process.env.SESSION_SECRET;

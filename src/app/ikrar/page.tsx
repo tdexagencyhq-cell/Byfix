@@ -8,6 +8,7 @@ import { acceptPledgeAction } from "./actions";
 export default async function IkrarPage() {
   const staff = await getStaffForPledge();
   if (!staff) redirect("/login");
+  if (staff.mustChangePassword) redirect("/kata-laluan");
   if (staff.privacyPledgedAt) redirect(firstNavHref(staff.roles));
   return (
     <main className="mx-auto max-w-xl">

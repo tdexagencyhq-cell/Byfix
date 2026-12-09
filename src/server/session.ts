@@ -12,7 +12,7 @@ export async function getSession() {
   return getIronSession<SessionData>(await cookies(), sessionOptions());
 }
 
-type Loaded = StaffSession & { privacyPledgedAt: Date | null };
+type Loaded = StaffSession & { privacyPledgedAt: Date | null; mustChangePassword: boolean };
 
 async function load(): Promise<Loaded | null> {
   const session = await getSession();
@@ -20,7 +20,8 @@ async function load(): Promise<Loaded | null> {
   if (isSessionExpired(session.lastSeen, Date.now(), session.issuedAt)) return null;
   const staff = await prisma.staff.findUnique({ where: { id: session.staffId } });
   if (!staff || !staff.active) return null;
-  return { id: staff.id, name: staff.name, roles: staff.roles, privacyPledgedAt: staff.privacyPledgedAt };
+  if ((session.sv ?? 0) !== staff.sessionVersion) return null; // password changed or reset since this login
+  return { id: staff.id, name: staff.name, roles: staff.roles, privacyPledgedAt: staff.privacyPledgedAt, mustChangePassword: staff.mustChangePassword };
 }
 
 /** Current staff (no pledge requirement), or null if not logged in / expired / deactivated. */
@@ -29,7 +30,7 @@ export async function getStaff(): Promise<StaffSession | null> {
   return s && { id: s.id, name: s.name, roles: s.roles };
 }
 
-/** For the /ikrar page: staff plus whether the privacy pledge was already accepted. */
+/** For /ikrar and /kata-laluan: staff plus pledge and forced-password-change state. */
 export async function getStaffForPledge() {
   return load();
 }
@@ -41,6 +42,7 @@ export async function getStaffForPledge() {
 export async function requireStaff(action?: Action): Promise<StaffSession> {
   const s = await load();
   if (!s) redirect("/login");
+  if (s.mustChangePassword) redirect("/kata-laluan");
   if (!s.privacyPledgedAt) redirect("/ikrar");
   if (action && !can(s.roles, action)) forbidden();
   return { id: s.id, name: s.name, roles: s.roles };

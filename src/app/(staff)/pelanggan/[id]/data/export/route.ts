@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const staff = await getStaffForPledge();
   if (!staff) return NextResponse.json({ error: "Sila log masuk" }, { status: 401 });
+  if (staff.mustChangePassword) return NextResponse.json({ error: "Sila tukar kata laluan dahulu" }, { status: 403 });
   if (!staff.privacyPledgedAt) return NextResponse.json({ error: "Sila terima ikrar kerahsiaan dahulu" }, { status: 403 });
   if (!can(staff.roles, "customer.export")) return NextResponse.json({ error: "Tiada akses" }, { status: 403 });
   const { id } = await params;

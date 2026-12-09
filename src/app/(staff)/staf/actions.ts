@@ -5,6 +5,8 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/server/db";
 import { requireStaff } from "@/server/session";
+import { resetStaffPassword, setStaffActive } from "@/server/staff";
+import { UserError } from "@/server/errors";
 
 export type StaffFormState = {
   error?: string;
@@ -58,6 +60,34 @@ export async function deactivateStaffAction(form: FormData) {
   const me = await requireStaff("staff.manage");
   const id = String(form.get("id") ?? "");
   if (!id || id === me.id) return; // owner cannot deactivate themselves
-  await prisma.staff.updateMany({ where: { id }, data: { active: false } });
+  try {
+    await setStaffActive(me.id, id, false);
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e;
+  }
   revalidatePath("/staf");
+}
+
+export async function reactivateStaffAction(form: FormData) {
+  const me = await requireStaff("staff.manage");
+  const id = String(form.get("id") ?? "");
+  if (!id || id === me.id) return;
+  try {
+    await setStaffActive(me.id, id, true);
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e;
+  }
+  revalidatePath("/staf");
+}
+
+/** Returns the temporary password once; it is never stored in plain text or shown again. */
+export async function resetPasswordAction(staffId: string): Promise<{ ok: true; temp: string } | { ok: false; error: string }> {
+  const me = await requireStaff("staff.manage");
+  try {
+    return { ok: true, temp: await resetStaffPassword(me.id, String(staffId)) };
+  } catch (e) {
+    if (e instanceof UserError) return { ok: false, error: e.message };
+    console.error("password reset failed", e instanceof Error ? e.name : "Error");
+    return { ok: false, error: "Ralat, sila cuba lagi" };
+  }
 }

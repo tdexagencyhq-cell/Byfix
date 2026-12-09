@@ -28,8 +28,9 @@ export async function loginAction(_prev: LoginState, form: FormData): Promise<Lo
   session.staffId = staff.id;
   session.issuedAt = Date.now();
   session.lastSeen = session.issuedAt;
+  session.sv = staff.sessionVersion;
   await session.save();
-  redirect(firstNavHref(staff.roles));
+  redirect(staff.mustChangePassword ? "/kata-laluan" : firstNavHref(staff.roles));
 }
 
 export async function logoutAction() {

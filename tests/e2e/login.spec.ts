@@ -123,3 +123,44 @@ test("sesi staf yang sedang aktif terputus selepas dinyahaktif; nama pengguna ti
   await ownerCtx.close();
   await jokoCtx.close();
 });
+
+test("pemilik aktifkan semula dan set semula kata laluan Siti; sesi lama tamat; Siti wajib tukar kata laluan", async ({ browser }) => {
+  const ownerCtx = await browser.newContext();
+  const owner = await ownerCtx.newPage();
+  owner.on("dialog", (d) => void d.accept());
+  await login(owner, "owner", E2E_OWNER_PASSWORD);
+  await expect(owner).toHaveURL(/\/papan/);
+  await owner.goto("/staf");
+  const row = owner.getByRole("row", { name: /Siti/ });
+  await row.getByRole("button", { name: "Aktifkan semula" }).click();
+  await expect(row.getByText("Aktif", { exact: true })).toBeVisible();
+
+  const sitiCtx = await browser.newContext();
+  const siti = await sitiCtx.newPage();
+  await login(siti, "siti", "siti-pass-123");
+  await expect(siti.getByRole("navigation")).toBeVisible();
+
+  await row.getByRole("button", { name: "Set semula kata laluan" }).click();
+  const temp = (await owner.getByTestId("temp-password").textContent())!.trim();
+  expect(temp.length).toBeGreaterThanOrEqual(16);
+
+  // the session Siti already had is ended by the reset
+  await siti.goto("/inbox");
+  await expect(siti).toHaveURL(/\/login/);
+  await login(siti, "siti", "siti-pass-123");
+  await expect(siti.getByText("Nama pengguna atau kata laluan salah")).toBeVisible();
+
+  await login(siti, "siti", temp);
+  await expect(siti).toHaveURL(/\/kata-laluan/);
+  await siti.goto("/inbox");
+  await expect(siti).toHaveURL(/\/kata-laluan/);
+  await siti.getByLabel("Kata laluan semasa").fill(temp);
+  await siti.getByLabel("Kata laluan baharu (sekurang-kurangnya 10 aksara)").fill("siti-baharu-123");
+  await siti.getByLabel("Sahkan kata laluan baharu").fill("siti-baharu-123");
+  await siti.getByRole("button", { name: "Tukar kata laluan" }).click();
+  await expect(siti.getByRole("navigation")).toBeVisible();
+  await siti.goto("/inbox");
+  await expect(siti).toHaveURL(/\/inbox/);
+  await ownerCtx.close();
+  await sitiCtx.close();
+});

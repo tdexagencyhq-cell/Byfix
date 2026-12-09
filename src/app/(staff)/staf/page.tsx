@@ -4,7 +4,8 @@ import { Card } from "@/components/ui/Card";
 import { prisma } from "@/server/db";
 import { requireStaff } from "@/server/session";
 import { ROLE_LABELS } from "@/lib/nav";
-import { deactivateStaffAction } from "./actions";
+import { deactivateStaffAction, reactivateStaffAction } from "./actions";
+import { ResetPassword } from "./ResetPassword";
 import { StaffForm } from "./StaffForm";
 
 export default async function StafPage() {
@@ -35,12 +36,22 @@ export default async function StafPage() {
                   ))}
                 </td>
                 <td>{s.active ? <Badge tone="success">Aktif</Badge> : <Badge tone="warning">Tidak aktif</Badge>}</td>
-                <td className="text-right">
-                  {s.active && s.id !== me.id && (
-                    <form action={deactivateStaffAction}>
-                      <input type="hidden" name="id" value={s.id} />
-                      <Button type="submit" variant="secondary">Nyahaktif</Button>
-                    </form>
+                <td className="space-y-2 py-2 text-right">
+                  {s.id !== me.id && (
+                    <>
+                      {s.active ? (
+                        <form action={deactivateStaffAction}>
+                          <input type="hidden" name="id" value={s.id} />
+                          <Button type="submit" variant="secondary">Nyahaktif</Button>
+                        </form>
+                      ) : (
+                        <form action={reactivateStaffAction}>
+                          <input type="hidden" name="id" value={s.id} />
+                          <Button type="submit" variant="secondary">Aktifkan semula</Button>
+                        </form>
+                      )}
+                      <ResetPassword staffId={s.id} name={s.name} />
+                    </>
                   )}
                 </td>
               </tr>

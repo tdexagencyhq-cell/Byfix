@@ -71,6 +71,10 @@ model Staff {
   roles            Role[]
   active           Boolean   @default(true)
   privacyPledgedAt DateTime?
+  /// Set by an owner reset: the temporary password must be changed at next login.
+  mustChangePassword Boolean @default(false)
+  /// Bumped on password change/reset; sessions carrying an older value are rejected.
+  sessionVersion   Int       @default(0)
 }
 
 model Customer {

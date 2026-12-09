@@ -166,12 +166,18 @@ Sandaran mengandungi data peribadi pelanggan (PDPA), jadi **setiap fail sandaran
 ## 11. Senarai semak sebelum go-live
 
 - [ ] `.env` lengkap, `TV_TOKEN` sekurang-kurangnya 24 aksara
-- [ ] `prisma migrate deploy` dan seed berjaya; log masuk `owner` dan tukar kata laluan
+- [ ] `prisma migrate deploy` dan seed berjaya; log masuk `owner` dan tukar kata laluan (pautan "Tukar kata laluan" di bar atas, sekurang-kurangnya 10 aksara)
 - [ ] Cron `/api/jobs` berjalan (semak dengan curl, mesti dapat 200)
 - [ ] Webhook Meta disahkan; semua templat diluluskan
 - [ ] Tiket ujian: gambar dimuat naik, WhatsApp `byfix_diterima` sampai
 - [ ] QR `/daftar` dicetak, TV berfungsi
 - [ ] Sandaran Postgres **disulitkan** (age/gpg) berjalan, kunci rahsia disimpan luar talian oleh pemilik, dan pemulihan diuji (ulang setiap bulan)
+
+### Kata laluan staf
+
+- Setiap staf boleh menukar kata laluan sendiri melalui "Tukar kata laluan" (perlu kata laluan semasa, sekurang-kurangnya 10 aksara). Sesi lain akaun itu dilog keluar.
+- Jika staf terlupa kata laluan, pemilik buka menu **Staf** dan tekan "Set semula kata laluan". Kata laluan sementara dipaparkan **sekali sahaja**; berikan secara bersemuka. Staf wajib menukarnya semasa log masuk seterusnya.
+- Staf yang dinyahaktif boleh diaktifkan semula oleh pemilik ("Aktifkan semula"). Semua tindakan ini dicatat dalam log audit.
 
 ## 12. Perkara yang pemilik masih perlu putuskan atau bekalkan
 
