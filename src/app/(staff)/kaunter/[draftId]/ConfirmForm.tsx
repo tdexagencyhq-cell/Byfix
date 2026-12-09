@@ -11,7 +11,9 @@ import { CHECKLIST_ITEMS, DEPOSIT_METHODS, WARRANTY_OPTIONS } from "@/domain/che
 import { formatRM } from "@/domain/money";
 import { formatPhone } from "@/domain/phone";
 import type { DraftView } from "@/server/checkin";
-import { confirmCheckinAction } from "../actions";
+import { WarningList, WarningModal } from "@/components/WarningModal";
+import type { Warning } from "@/domain/warnings";
+import { confirmCheckinAction, draftWarningsAction, overrideBeforePhotosAction } from "../actions";
 
 export type PriceOption = {
   id: string;
@@ -38,13 +40,21 @@ export function ConfirmForm({
   options,
   techs,
   seeCost,
+  warnings: initialWarnings,
+  canOverride,
 }: {
   draft: DraftJson;
   signatureUrl: string;
   options: PriceOption[];
   techs: { id: string; name: string }[];
   seeCost: boolean;
+  warnings: Warning[];
+  canOverride: boolean;
 }) {
+  const [warnings, setWarnings] = useState(initialWarnings);
+  const [acked, setAcked] = useState<string[]>([]);
+  const [overrideId, setOverrideId] = useState<string | null>(null);
+  const [overrideOpen, setOverrideOpen] = useState(false);
   const [priceItemId, setPriceItemId] = useState<string | null>(null);
   const [warranty, setWarranty] = useState(3);
   const [techId, setTechId] = useState("");
@@ -73,6 +83,7 @@ export function ConfirmForm({
       const r = await confirmCheckinAction(draft.id, {
         priceItemId, warrantyMonths: warranty, assignedTechId: techId, etaLocal: eta, depositRm, depositMethod,
         imei, checklist, beforePhotoKeys: photos, linkInPerson,
+        overrideId: overrideId ?? undefined, warningCodes: acked,
       });
       if (r.ok) setResult({ number: r.number });
       else setError(r.error);
@@ -116,6 +127,8 @@ export function ConfirmForm({
         {/* eslint-disable-next-line @next/next/no-img-element -- signed storage URL, not a static asset */}
         <img src={signatureUrl} alt="Tandatangan pelanggan" className="col-span-full h-24 w-60 rounded bg-white object-contain" />
       </Card>
+
+      <WarningList warnings={warnings} acked={acked} onAck={(c) => setAcked((a) => (a.includes(c) ? a : [...a, c]))} />
 
       {draft.existingCustomer && (
         <Card className="space-y-2 border-byfix-warning">
@@ -190,7 +203,7 @@ export function ConfirmForm({
         </div>
       </Card>
 
-      <Card><ImeiScanner onResult={setImei} /></Card>
+      <Card><ImeiScanner onResult={(v) => { setImei(v); void draftWarningsAction(draft.id, v).then(setWarnings).catch(() => undefined); }} /></Card>
 
       <Card className="space-y-3">
         <div className="flex items-center justify-between">
@@ -217,7 +230,24 @@ export function ConfirmForm({
       </Card>
 
       {error && <p role="alert" className="text-byfix-red">{error}</p>}
-      <Button onClick={submit} disabled={photos.length < 3 || busy}>Simpan tiket</Button>
+      {overrideId && <p className="text-byfix-warning">Override gambar SEBELUM aktif (sah 10 minit, sekali guna)</p>}
+      <div className="flex flex-wrap gap-3">
+        <Button onClick={submit} disabled={(photos.length < 3 && !(overrideId && photos.length > 0)) || busy}>Simpan tiket</Button>
+        {photos.length < 3 && !overrideId && <Button variant="secondary" onClick={() => setOverrideOpen(true)}>Tak dapat ambil 3 gambar?</Button>}
+      </div>
+      <WarningModal
+        open={overrideOpen}
+        message="Ambil 3 gambar SEBELUM dahulu"
+        canOverride={canOverride}
+        onCancel={() => setOverrideOpen(false)}
+        onOverride={async (reason) => {
+          const r = await overrideBeforePhotosAction(reason);
+          if (!r.ok) return r.error;
+          setOverrideId(r.overrideId);
+          setOverrideOpen(false);
+          return null;
+        }}
+      />
     </div>
   );
 }

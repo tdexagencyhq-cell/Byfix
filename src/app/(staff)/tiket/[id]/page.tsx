@@ -5,6 +5,7 @@ import { prisma } from "@/server/db";
 import { getStorage } from "@/server/storage";
 import { lookupPrices } from "@/server/price-list";
 import { getTimeline, statusOptions } from "@/server/board";
+import { ticketWarnings } from "@/server/warnings";
 import { quotePath, ticketCharge, type GradeOption } from "@/server/quotes";
 import { canViewPassword, can } from "@/domain/permissions";
 import { formatRM } from "@/domain/money";
@@ -12,7 +13,7 @@ import { formatPhone } from "@/domain/phone";
 import { STATUS_LABEL } from "@/domain/status";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
-import { AfterPhotos, QuoteStaffActions, PasswordReveal, PaymentForm, QuoteForm, StatusPanel, NoteForm, ResendButton } from "./Panels";
+import { AfterPhotos, QuoteStaffActions, PasswordReveal, PaymentForm, QuoteForm, StatusPanel, TicketWarnings, NoteForm, ResendButton } from "./Panels";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const after = await Promise.all(t.photos.filter((p) => p.phase === "AFTER").map((p) => url(p.storageKey)));
   const options = await statusOptions(t.id);
   const timeline = await getTimeline(t.id);
+  const { warnings, acked } = await ticketWarnings(t.id);
   const canQuote = can(staff.roles, "ticket.quote") && ["DIAGNOSIS", "SEDANG_BAIKI", "TUNGGU_PART"].includes(t.status);
   // Cost is dropped here: grade cards carry only what the customer will also see.
   const gradeChoices: GradeOption[] = canQuote
@@ -52,6 +54,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         <Badge tone="red">{STATUS_LABEL[t.status]}</Badge>
         {t.extraRefused && <Badge tone="warning">Pelanggan tolak kerosakan tambahan</Badge>}
       </div>
+
+      <TicketWarnings ticketId={t.id} warnings={warnings} acked={acked.map((a) => a.code)} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
@@ -73,7 +77,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
 
         <Card>
           <h2 className="mb-2 text-lg font-semibold">Status</h2>
-          {can(staff.roles, "ticket.status") ? <StatusPanel ticketId={t.id} version={t.version} options={options} /> : <p className="text-byfix-muted">Anda tidak boleh menukar status</p>}
+          {can(staff.roles, "ticket.status") ? <StatusPanel ticketId={t.id} version={t.version} options={options} canOverride={can(staff.roles, "guard.override")} /> : <p className="text-byfix-muted">Anda tidak boleh menukar status</p>}
         </Card>
       </div>
 

@@ -2,6 +2,7 @@ import { prisma } from "./db";
 import { BOARD_COLUMNS, ticketFlags, type Flags } from "@/domain/board";
 import { checkTransition, nextStatuses, STATUS_LABEL, type TicketStatus } from "@/domain/status";
 import { formatRM } from "@/domain/money";
+import { GUARD_LABEL, isOverridableGuard } from "@/domain/warnings";
 
 export interface BoardCard {
   id: string;
@@ -52,7 +53,7 @@ export async function getBoard(now = new Date()): Promise<BoardCard[]> {
 }
 
 export interface TimelineItem {
-  kind: "STATUS" | "NOTE" | "MESSAGE" | "QUOTE" | "PASSWORD";
+  kind: "STATUS" | "NOTE" | "MESSAGE" | "QUOTE" | "PASSWORD" | "OVERRIDE";
   at: string;
   text: string;
   /** Failed outbound message: shown in red. */
@@ -62,14 +63,15 @@ export interface TimelineItem {
 }
 
 export async function getTimeline(ticketId: string): Promise<TimelineItem[]> {
-  const [events, notes, messages, quotes, access] = await Promise.all([
+  const [events, notes, messages, quotes, access, overrides] = await Promise.all([
     prisma.statusEvent.findMany({ where: { ticketId } }),
     prisma.ticketNote.findMany({ where: { ticketId } }),
     prisma.outboundMessage.findMany({ where: { ticketId } }),
     prisma.quote.findMany({ where: { ticketId } }),
     prisma.passwordAccess.findMany({ where: { ticketId } }),
+    prisma.override.findMany({ where: { ticketId } }),
   ]);
-  const staffIds = [...new Set([...events.map((e) => e.staffId), ...notes.map((n) => n.staffId), ...access.map((a) => a.staffId)])];
+  const staffIds = [...new Set([...events.map((e) => e.staffId), ...notes.map((n) => n.staffId), ...access.map((a) => a.staffId), ...overrides.map((o) => o.staffId)])];
   const staff = await prisma.staff.findMany({ where: { id: { in: staffIds } }, select: { id: true, name: true } });
   const who = (id: string) => (id === "pelanggan" ? "Pelanggan" : (staff.find((s) => s.id === id)?.name ?? "Staf"));
 
@@ -102,6 +104,10 @@ export async function getTimeline(ticketId: string): Promise<TimelineItem[]> {
     }
   }
   for (const a of access) items.push({ kind: "PASSWORD", at: a.at.toISOString(), text: `${who(a.staffId)} melihat password` });
+  for (const o of overrides) {
+    const label = isOverridableGuard(o.guard) ? GUARD_LABEL[o.guard] : o.guard;
+    items.push({ kind: "OVERRIDE", at: (o.usedAt ?? o.at).toISOString(), text: `Override ${label} oleh ${who(o.staffId)}: ${o.reason}` });
+  }
   return items.sort((a, b) => b.at.localeCompare(a.at));
 }
 
@@ -111,6 +117,8 @@ export interface StatusOption {
   /** Why this change is blocked right now, if it is. */
   reason: string | null;
   needsPartsEta: boolean;
+  /** Overridable guard behind `reason`, if any. */
+  guard: "AFTER_PHOTOS" | null;
 }
 
 /** Legal next statuses with the guard reason (computed from DB state) for inline display. */
@@ -131,6 +139,6 @@ export async function statusOptions(ticketId: string): Promise<StatusOption[]> {
       paymentRecorded: t.paymentSen !== null,
       pendingQuote: pendingQuotes > 0,
     });
-    return { to, label: STATUS_LABEL[to], reason: res.ok ? null : res.reason, needsPartsEta };
+    return { to, label: STATUS_LABEL[to], reason: res.ok ? null : res.reason, needsPartsEta, guard: !res.ok && to === "SIAP_DIAMBIL" && afterPhotos < 3 ? "AFTER_PHOTOS" : null };
   });
 }

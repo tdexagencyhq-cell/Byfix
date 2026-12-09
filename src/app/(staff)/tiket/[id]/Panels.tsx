@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { WarningList, WarningModal } from "@/components/WarningModal";
+import type { Warning } from "@/domain/warnings";
 import { PhotoCapture } from "@/components/PhotoCapture";
 import { QUOTE_TEMPLATES } from "@/content/quote-templates";
 import { formatRM } from "@/domain/money";
@@ -13,7 +15,9 @@ import type { StatusOption } from "@/server/board";
 import type { GradeOption } from "@/server/quotes";
 import {
   addAfterPhotosAction,
+  acknowledgeWarningAction,
   addNoteAction,
+  overrideAfterPhotosAction,
   changeStatusAction,
   createQuoteAction,
   recordPaymentAction,
@@ -25,16 +29,17 @@ import {
 
 const err = (m: string | null) => (m ? <p role="alert" className="mt-2 text-byfix-red">{m}</p> : null);
 
-export function StatusPanel({ ticketId, version, options }: { ticketId: string; version: number; options: StatusOption[] }) {
+export function StatusPanel({ ticketId, version, options, canOverride }: { ticketId: string; version: number; options: StatusOption[]; canOverride: boolean }) {
+  const [overriding, setOverriding] = useState<TicketStatus | null>(null);
   const router = useRouter();
   const [partsEta, setPartsEta] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function go(to: TicketStatus) {
+  async function go(to: TicketStatus, overrideId?: string) {
     setBusy(true);
     setError(null);
-    const r = await changeStatusAction(ticketId, to, version, partsEta || undefined);
+    const r = await changeStatusAction(ticketId, to, version, partsEta || undefined, overrideId);
     setBusy(false);
     if (!r.ok) return setError(r.error);
     router.refresh();
@@ -50,9 +55,27 @@ export function StatusPanel({ ticketId, version, options }: { ticketId: string; 
           <li key={o.to}>
             <Button disabled={busy || !!o.reason} onClick={() => go(o.to)}>{o.label}</Button>
             {o.reason && <span className="ml-3 text-sm text-byfix-warning">{o.reason}</span>}
+            {o.guard && canOverride && <Button className="ml-3" variant="secondary" disabled={busy} onClick={() => setOverriding(o.to)}>Override</Button>}
           </li>
         ))}
       </ul>
+      <WarningModal
+        open={overriding !== null}
+        message={options.find((o) => o.to === overriding)?.reason ?? ""}
+        canOverride={canOverride}
+        onCancel={() => setOverriding(null)}
+        onOverride={async (reason) => {
+          const to = overriding;
+          if (!to) return null;
+          const ov = await overrideAfterPhotosAction(ticketId, reason);
+          if (!ov.ok) return ov.error;
+          const r = await changeStatusAction(ticketId, to, version, partsEta || undefined, ov.overrideId);
+          if (!r.ok) return r.error;
+          setOverriding(null);
+          router.refresh();
+          return null;
+        }}
+      />
       {err(error)}
     </div>
   );
@@ -315,5 +338,21 @@ export function ResendButton({ ticketId, messageId }: { ticketId: string; messag
       <Button variant="secondary" className="ml-2 min-h-9 px-3 text-sm" disabled={busy} onClick={go}>Hantar semula</Button>
       {err(error)}
     </>
+  );
+}
+
+export function TicketWarnings({ ticketId, warnings, acked }: { ticketId: string; warnings: Warning[]; acked: string[] }) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  async function ack(code: string) {
+    const r = await acknowledgeWarningAction(ticketId, code);
+    if (!r.ok) return setError(r.error);
+    router.refresh();
+  }
+  return (
+    <div className="space-y-2">
+      <WarningList warnings={warnings} acked={acked} onAck={ack} />
+      {err(error)}
+    </div>
   );
 }

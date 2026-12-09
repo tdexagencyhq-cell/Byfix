@@ -231,6 +231,8 @@ model Ticket {
   /// The partsEta a PARTS_LATE alert was last sent for; a changed ETA can alert again.
   partsLateNotifiedFor DateTime?
   extraRefused         Boolean      @default(false)
+  /// Acknowledged warnings: [{ code, staffId, at }].
+  warningsAck          Json         @default("[]")
   createdAt            DateTime     @default(now())
 
   notes          TicketNote[]
@@ -239,6 +241,7 @@ model Ticket {
   quotes         Quote[]
   passwordAccess PasswordAccess[]
   messages       OutboundMessage[]
+  overrides      Override[]
 
   @@index([customerId])
   @@index([imei])
@@ -356,4 +359,18 @@ model InboxMessage {
   at             DateTime         @default(now())
 
   @@index([conversationId])
+}
+
+/// A manager/owner-approved, single-use relaxation of one photo guard.
+model Override {
+  id       String    @id @default(cuid())
+  ticketId String?
+  ticket   Ticket?   @relation(fields: [ticketId], references: [id])
+  staffId  String
+  guard    String
+  reason   String
+  at       DateTime  @default(now())
+  usedAt   DateTime?
+
+  @@index([ticketId])
 }

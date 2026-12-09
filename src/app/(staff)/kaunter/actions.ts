@@ -2,6 +2,11 @@
 import { requireStaff } from "@/server/session";
 import { confirmCheckin } from "@/server/checkin";
 import { parsePriceSen } from "@/domain/price";
+import { overrideGuard } from "@/server/overrides";
+import { draftWarnings } from "@/server/warnings";
+import { prisma } from "@/server/db";
+import { UserError } from "@/server/errors";
+import type { Warning } from "@/domain/warnings";
 
 export interface ConfirmFormInput {
   priceItemId: string | null;
@@ -15,6 +20,8 @@ export interface ConfirmFormInput {
   checklist: Record<string, string>;
   beforePhotoKeys: string[];
   linkInPerson: boolean;
+  overrideId?: string;
+  warningCodes?: string[];
 }
 
 export async function confirmCheckinAction(
@@ -40,6 +47,8 @@ export async function confirmCheckinAction(
         checklist: input.checklist,
         beforePhotoKeys: input.beforePhotoKeys,
         linkInPerson: input.linkInPerson,
+        overrideId: input.overrideId || undefined,
+        warningCodes: input.warningCodes,
       },
       staff.id,
     );
@@ -47,4 +56,26 @@ export async function confirmCheckinAction(
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Gagal menyimpan tiket" };
   }
+}
+
+/** Manager/owner override of the BEFORE photo guard; role is re-checked server-side. */
+export async function overrideBeforePhotosAction(reason: string): Promise<{ ok: true; overrideId: string } | { ok: false; error: string }> {
+  const staff = await requireStaff("checkin.confirm");
+  try {
+    const o = await overrideGuard({ staffId: staff.id, guard: "BEFORE_PHOTOS", reason: String(reason) });
+    return { ok: true, overrideId: o.id };
+  } catch (e) {
+    if (e instanceof UserError) return { ok: false, error: e.message };
+    console.error("override failed", e);
+    return { ok: false, error: "Ralat, sila cuba lagi" };
+  }
+}
+
+/** Recomputes warnings once the counter staff scans/types the IMEI. */
+export async function draftWarningsAction(draftId: string, imei: string): Promise<Warning[]> {
+  await requireStaff("checkin.confirm");
+  const row = await prisma.checkinDraft.findUnique({ where: { id: String(draftId) } });
+  if (!row || row.consumedAt) return [];
+  const p = row.payload as unknown as { phone: string; wasWet: boolean | null };
+  return draftWarnings({ phone: p.phone, wasWet: p.wasWet ?? null }, String(imei).trim() || null);
 }

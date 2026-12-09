@@ -8,6 +8,8 @@ import { yymm as yymmOf } from "@/domain/ticket-number";
 import { checkTransition, type TicketStatus } from "@/domain/status";
 import { sealSecret, type DeviceSecret } from "@/domain/password-vault";
 import type { NotifyEvent } from "@/domain/notify-policy";
+import { consumeOverride } from "./overrides";
+import { buildAck } from "./warnings";
 
 export interface CreateTicketInput {
   // customer
@@ -40,6 +42,10 @@ export interface CreateTicketInput {
   termsAcceptedAt: Date;
   signatureKey: string;
   beforePhotoKeys: string[];
+  /** Single-use override of the BEFORE_PHOTOS guard (manager/owner). */
+  overrideId?: string;
+  /** Warning codes the counter staff acknowledged ("Faham"). */
+  warningCodes?: string[];
 }
 
 type TicketEventHandler = (ticketId: string, e: NotifyEvent) => void | Promise<void>;
@@ -79,7 +85,7 @@ export async function getTicket(id: string): Promise<Ticket> {
 
 export async function createTicket(input: CreateTicketInput, staffId: string): Promise<Ticket> {
   const beforeKeys = input.beforePhotoKeys.filter(Boolean);
-  if (beforeKeys.length < 3) throw new UserError("Ambil 3 gambar SEBELUM dahulu");
+  if (beforeKeys.length < 3 && !input.overrideId) throw new UserError("Ambil 3 gambar SEBELUM dahulu");
   const altPhone = input.altPhone ? normalizePhone(input.altPhone) : null;
   if (input.altPhone && !altPhone) throw new UserError("Nombor telefon alternatif tidak sah");
   const secretSealed = input.secret ? sealSecret(input.secret, vaultKey()) : null;
@@ -126,8 +132,10 @@ export async function createTicket(input: CreateTicketInput, staffId: string): P
         termsAcceptedAt: input.termsAcceptedAt,
         signatureKey: input.signatureKey,
         isReturning,
+        warningsAck: buildAck(input.warningCodes, staffId, now),
       },
     });
+    if (beforeKeys.length < 3 && input.overrideId) await consumeOverride(tx, input.overrideId, "BEFORE_PHOTOS", t.id);
     await tx.ticketPhoto.createMany({
       data: beforeKeys.map((storageKey) => ({ ticketId: t.id, phase: "BEFORE" as const, storageKey })),
     });
@@ -145,7 +153,7 @@ export async function changeStatus(
   to: TicketStatus,
   staffId: string,
   expectedVersion: number,
-  extra?: { partsEta?: Date },
+  extra?: { partsEta?: Date; overrideId?: string },
 ): Promise<Ticket> {
   const updated = await prisma.$transaction(async (tx) => {
     const t = await tx.ticket.findUnique({ where: { id: ticketId } });
@@ -165,7 +173,15 @@ export async function changeStatus(
       paymentRecorded: t.paymentSen !== null,
       pendingQuote: pendingQuotes > 0,
     });
-    if (!res.ok) throw new UserError(res.reason);
+    if (!res.ok) {
+      // Only the AFTER photo guard on QC -> SIAP_DIAMBIL can be overridden; legality is never relaxed.
+      const relaxed =
+        extra?.overrideId && to === "SIAP_DIAMBIL" && afterPhotos < 3
+          ? checkTransition(t.status, to, { beforePhotos, afterPhotos: 3, partsEta, paymentRecorded: t.paymentSen !== null, pendingQuote: pendingQuotes > 0 })
+          : null;
+      if (!relaxed?.ok) throw new UserError(res.reason);
+      await consumeOverride(tx, extra!.overrideId!, "AFTER_PHOTOS", ticketId);
+    }
 
     const data: Prisma.TicketUpdateManyMutationInput = { status: to, version: { increment: 1 } };
     // "Customer refused the extra" only matters while the technician decides in DIAGNOSIS.

@@ -182,6 +182,9 @@ export interface ConfirmInput {
   beforePhotoKeys: string[];
   /** Counter staff verified the customer face-to-face and links the draft to the existing customer. */
   linkInPerson?: boolean;
+  /** Single-use BEFORE_PHOTOS override (manager/owner). */
+  overrideId?: string;
+  warningCodes?: string[];
 }
 
 const CHECK_VALUES = ["OK", "ROSAK", "TAK_DAPAT_DIUJI"];
@@ -198,6 +201,7 @@ export async function confirmCheckin(draftId: string, input: ConfirmInput, staff
   for (const k of CHECKLIST_ITEMS) if (!CHECK_VALUES.includes(input.checklist[k])) throw new Error(`Sila isi senarai semak: ${k}`);
 
   const keys = input.beforePhotoKeys.filter(Boolean);
+  if (keys.length < 3 && !input.overrideId) throw new Error("Ambil 3 gambar SEBELUM dahulu");
   if (new Set(keys).size !== keys.length || !keys.every((k) => k.startsWith("before/"))) throw new Error("Gambar SEBELUM tidak sah");
 
   const existing = await prisma.customer.findUnique({ where: { phone: p.phone } });
@@ -252,6 +256,8 @@ export async function confirmCheckin(draftId: string, input: ConfirmInput, staff
         termsAcceptedAt: new Date(p.termsAcceptedAt),
         signatureKey: p.signatureKey,
         beforePhotoKeys: keys,
+        overrideId: input.overrideId,
+        warningCodes: input.warningCodes,
       },
       staffId,
     );

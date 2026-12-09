@@ -4,6 +4,8 @@ import { draftView } from "@/server/checkin";
 import { lookupPrices } from "@/server/price-list";
 import { prisma } from "@/server/db";
 import { audit } from "@/server/audit";
+import { draftWarnings } from "@/server/warnings";
+import { can } from "@/domain/permissions";
 import { canSeeCost, marginSen } from "@/domain/price";
 import { ConfirmForm, type PriceOption } from "./ConfirmForm";
 
@@ -35,6 +37,7 @@ export default async function Page({ params }: { params: Promise<{ draftId: stri
     orderBy: { name: "asc" },
   });
 
+  const warnings = await draftWarnings({ phone: view.phone, wasWet: view.wasWet });
   const { signatureUrl, ...rest } = view;
   return (
     <main>
@@ -44,6 +47,8 @@ export default async function Page({ params }: { params: Promise<{ draftId: stri
         options={options}
         techs={techs}
         seeCost={seeCost}
+        warnings={warnings}
+        canOverride={can(staff.roles, "guard.override")}
       />
     </main>
   );

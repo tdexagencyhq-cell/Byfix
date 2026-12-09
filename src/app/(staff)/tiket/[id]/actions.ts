@@ -5,6 +5,8 @@ import { can } from "@/domain/permissions";
 import { prisma } from "@/server/db";
 import { GENERIC_ERROR, UserError } from "@/server/errors";
 import { changeStatus } from "@/server/tickets";
+import { overrideGuard } from "@/server/overrides";
+import { acknowledgeWarning } from "@/server/warnings";
 import { resendMessage } from "@/server/notifications";
 import { addAfterPhotos, addNote, createQuote, quotePath, recordPayment, revealPassword, staffDecideQuote, withdrawQuote, type PaymentMethod } from "@/server/quotes";
 import { getTimeline, statusOptions, type StatusOption, type TimelineItem } from "@/server/board";
@@ -74,6 +76,7 @@ export async function changeStatusAction(
   to: TicketStatus,
   expectedVersion: number,
   partsEta?: string,
+  overrideId?: string,
 ): Promise<{ ok: true } | Err> {
   const staff = await requireStaff("ticket.status");
   try {
@@ -82,7 +85,7 @@ export async function changeStatusAction(
       if (!/^\d{4}-\d{2}-\d{2}$/.test(partsEta)) return { ok: false, error: "Tarikh part tidak sah" };
       eta = new Date(`${partsEta}T00:00:00+08:00`);
     }
-    await changeStatus(ticketId, to, staff.id, expectedVersion, { partsEta: eta });
+    await changeStatus(ticketId, to, staff.id, expectedVersion, { partsEta: eta, overrideId: overrideId || undefined });
     revalidatePath("/papan");
     revalidatePath(`/tiket/${ticketId}`);
     return { ok: true };
@@ -199,6 +202,29 @@ export async function resendMessageAction(ticketId: string, messageId: string): 
     const m = await resendMessage(messageId);
     revalidatePath(`/tiket/${ticketId}`);
     return { ok: true, sent: m.status === "SENT" };
+  } catch (e) {
+    return msg(e);
+  }
+}
+
+/** Creates an AFTER_PHOTOS override bound to this ticket; manager/owner only (checked in overrideGuard). */
+export async function overrideAfterPhotosAction(ticketId: string, reason: string): Promise<{ ok: true; overrideId: string } | Err> {
+  const staff = await requireStaff("ticket.status");
+  try {
+    const o = await overrideGuard({ staffId: staff.id, guard: "AFTER_PHOTOS", reason: String(reason), ticketId });
+    revalidatePath(`/tiket/${ticketId}`);
+    return { ok: true, overrideId: o.id };
+  } catch (e) {
+    return msg(e);
+  }
+}
+
+export async function acknowledgeWarningAction(ticketId: string, code: string): Promise<{ ok: true } | Err> {
+  const staff = await requireStaff("ticket.view");
+  try {
+    await acknowledgeWarning(ticketId, String(code), staff.id);
+    revalidatePath(`/tiket/${ticketId}`);
+    return { ok: true };
   } catch (e) {
     return msg(e);
   }
