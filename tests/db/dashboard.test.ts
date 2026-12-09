@@ -59,11 +59,11 @@ test("dashboard counts equal the filtered board for every linked filter", async 
   expect([s.siapBelumDiambil, s.kelulusanBelumDijawab, s.partLewat, s.lepasAnggaranSiap, s.nakBercakap]).toEqual([1, 1, 1, 1, 1]);
 });
 
-test("inbox: unread and unassigned only", async () => {
+test("inbox: unassigned only, read or not", async () => {
   await prisma.conversation.create({ data: { phone: "60111", unread: 2 } });
   await prisma.conversation.create({ data: { phone: "60112", unread: 0 } });
   await prisma.conversation.create({ data: { phone: "60113", unread: 1, assignedStaffId: staffId } });
-  expect((await todaySummary(now, staffId)).inboxBelumDiambil).toBe(1);
+  expect((await todaySummary(now, staffId)).inboxBelumDiambil).toBe(2);
 });
 
 test("inbox count equals the 'belum' list filter", async () => {
@@ -71,7 +71,7 @@ test("inbox count equals the 'belum' list filter", async () => {
   await prisma.conversation.create({ data: { phone: "60122", unread: 0 } }); // read, unassigned
   await prisma.conversation.create({ data: { phone: "60123", unread: 1, assignedStaffId: staffId } });
   const listed = await prisma.conversation.findMany({ where: UNCLAIMED_WHERE });
-  expect(listed.map((c) => c.phone)).toEqual(["60121"]);
+  expect(listed.map((c) => c.phone).sort()).toEqual(["60121", "60122"]);
   expect((await todaySummary(now, staffId)).inboxBelumDiambil).toBe(listed.length);
 });
 

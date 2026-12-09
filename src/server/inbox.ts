@@ -17,8 +17,8 @@ export const AUTO_REPLY_GAP_MS = 12 * 3600e3;
 export const REPLY_WINDOW_MS = 24 * 3600e3;
 export const MAX_REPLY_LENGTH = 4096;
 
-/** "Belum diambil": unread and nobody assigned. Shared by the inbox filter and the dashboard count. */
-export const UNCLAIMED_WHERE = { unread: { gt: 0 }, assignedStaffId: null } satisfies Prisma.ConversationWhereInput;
+/** "Belum diambil": nobody assigned (opening a chat clears unread, so unread is not part of it). Shared by the inbox filter and the dashboard count. */
+export const UNCLAIMED_WHERE = { assignedStaffId: null } satisfies Prisma.ConversationWhereInput;
 
 const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 
