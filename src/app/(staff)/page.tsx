@@ -10,9 +10,9 @@ export const dynamic = "force-dynamic";
 export default async function Page() {
   const staff = await requireStaff();
   const now = new Date();
-  const s = await todaySummary(now, staff.id);
   const tickets = can(staff.roles, "ticket.view");
   const inbox = can(staff.roles, "inbox.use");
+  const s = await todaySummary(now, staff.id, { tickets, inbox });
   const phrases = actionPhrases(s, { tickets, inbox });
   const kpis: { label: string; value: number }[] = [
     ...(tickets

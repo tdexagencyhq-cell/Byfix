@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/server/db";
+import { UNCLAIMED_WHERE } from "@/server/inbox";
 import { Badge } from "@/components/ui/Badge";
 import { formatPhone } from "@/domain/phone";
 import { cn } from "@/lib/cn";
@@ -18,7 +19,7 @@ export function parseFilter(v: string | undefined): InboxFilter {
 const timeFmt = new Intl.DateTimeFormat("ms-MY", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kuala_Lumpur" });
 
 export async function ConversationList({ staffId, filter, activeId }: { staffId: string; filter: InboxFilter; activeId?: string }) {
-  const where = filter === "belum" ? { assignedStaffId: null } : filter === "saya" ? { assignedStaffId: staffId } : {};
+  const where = filter === "belum" ? UNCLAIMED_WHERE : filter === "saya" ? { assignedStaffId: staffId } : {};
   const convs = await prisma.conversation.findMany({
     where,
     orderBy: [{ lastMessageAt: "desc" }],

@@ -2,6 +2,7 @@ import { test, expect, beforeEach, afterAll } from "vitest";
 import { prisma } from "@/server/db";
 import { createTicket, setTicketEventHandler } from "@/server/tickets";
 import { todaySummary } from "@/server/dashboard";
+import { UNCLAIMED_WHERE } from "@/server/inbox";
 import { getBoard } from "@/server/board";
 import { matchesBoardFilter, type BoardFilter } from "@/domain/board";
 import type { TicketStatus } from "@prisma/client";
@@ -63,6 +64,23 @@ test("inbox: unread and unassigned only", async () => {
   await prisma.conversation.create({ data: { phone: "60112", unread: 0 } });
   await prisma.conversation.create({ data: { phone: "60113", unread: 1, assignedStaffId: staffId } });
   expect((await todaySummary(now, staffId)).inboxBelumDiambil).toBe(1);
+});
+
+test("inbox count equals the 'belum' list filter", async () => {
+  await prisma.conversation.create({ data: { phone: "60121", unread: 2 } });
+  await prisma.conversation.create({ data: { phone: "60122", unread: 0 } }); // read, unassigned
+  await prisma.conversation.create({ data: { phone: "60123", unread: 1, assignedStaffId: staffId } });
+  const listed = await prisma.conversation.findMany({ where: UNCLAIMED_WHERE });
+  expect(listed.map((c) => c.phone)).toEqual(["60121"]);
+  expect((await todaySummary(now, staffId)).inboxBelumDiambil).toBe(listed.length);
+});
+
+test("without ticket.view no ticket counts are computed", async () => {
+  await seed({ status: "SIAP_DIAMBIL" });
+  await prisma.conversation.create({ data: { phone: "60131", unread: 1 } });
+  const s = await todaySummary(now, staffId, { tickets: false, inbox: true });
+  expect([s.siapBelumDiambil, s.diterimaHariIni, s.dalamProses]).toEqual([0, 0, 0]);
+  expect(s.inboxBelumDiambil).toBe(1);
 });
 
 test("diterima/selesai use the KL calendar day", async () => {
