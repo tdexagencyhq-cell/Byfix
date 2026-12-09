@@ -2,8 +2,8 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/server/db";
 import { allowGlobal, BUSY_MESSAGE } from "@/server/public-limiter";
 import { getStorage } from "@/server/storage";
-import { approvedExtrasSen, quotePath } from "@/server/quotes";
-import { finalChargeSen } from "@/domain/fees";
+import { approvedExtrasSen, repairProceeded } from "@/server/quotes";
+import { paymentSummary } from "@/domain/fees";
 import { formatRM } from "@/domain/money";
 import { STATUS_LABEL, type TicketStatus } from "@/domain/status";
 import { pickWarrantyMonths } from "@/domain/warranty";
@@ -18,7 +18,6 @@ export const metadata = {
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{20,64}$/;
 const STEPS: TicketStatus[] = ["DITERIMA", "DIAGNOSIS", "SEDANG_BAIKI", "QC", "SIAP_DIAMBIL", "SELESAI"];
-const PROCEEDED: TicketStatus[] = ["SEDANG_BAIKI", "QC", "SIAP_DIAMBIL", "SELESAI"];
 const PHOTO_URL_SECONDS = 600;
 
 /** Index of the last completed/active step for each status. */
@@ -82,10 +81,11 @@ export default async function Page({ params }: { params: Promise<{ token: string
       partsEta: true,
       agreedSen: true,
       depositSen: true,
+      paymentSen: true,
       isReturning: true,
       warrantyMonths: true,
       warrantyEndsAt: true,
-      customer: { select: { name: true, phone: true } },
+      customer: { select: { name: true } },
       photos: { where: { phase: { in: ["BEFORE", "AFTER"] } }, orderBy: { createdAt: "asc" }, select: { phase: true, storageKey: true } },
       quotes: { select: { token: true, decision: true, autoApproved: true, chosenWarrantyMonths: true } },
     },
@@ -117,13 +117,16 @@ export default async function Page({ params }: { params: Promise<{ token: string
   const idx = stepIndex(t.status);
   const pending = t.quotes.find((q) => q.decision === null && !q.autoApproved);
   const extras = await approvedExtrasSen(t.id);
-  const proceeded = PROCEEDED.includes(t.status);
-  const charge = finalChargeSen({
+  const proceeded = await repairProceeded(t);
+  const noRepair = t.status === "TIDAK_DAPAT_DIBAIKI" || (t.status === "SELESAI" && !proceeded);
+  const pay = paymentSummary({
     agreedSen: t.agreedSen,
     approvedExtrasSen: extras,
     repairProceeded: proceeded,
+    noRepair,
     isReturning: t.isReturning,
     depositSen: t.depositSen,
+    paymentSen: t.paymentSen,
   });
   const months = pickWarrantyMonths({
     chosenGradeMonths: t.quotes.find((q) => q.decision === "SETUJU" && q.chosenWarrantyMonths)?.chosenWarrantyMonths,
@@ -168,7 +171,7 @@ export default async function Page({ params }: { params: Promise<{ token: string
           <p className="font-semibold text-byfix-warning">Menunggu kelulusan</p>
           <p className="mt-1 text-sm">Kami memerlukan persetujuan anda untuk kerosakan tambahan.</p>
           {pending && (
-            <a className="mt-3 inline-block rounded-md bg-byfix-red px-4 py-2 font-semibold" href={quotePath(pending.token, t.customer.phone)}>
+            <a className="mt-3 inline-block rounded-md bg-byfix-red px-4 py-2 font-semibold" href={`/q/${pending.token}`}>
               Lihat dan luluskan
             </a>
           )}
@@ -198,11 +201,12 @@ export default async function Page({ params }: { params: Promise<{ token: string
       {showAmounts && (
         <section className="rounded-lg border border-byfix-border bg-byfix-card p-4">
           <h2 className="mb-2 font-semibold">Bayaran</h2>
-          {t.agreedSen !== null && <Row label="Harga dipersetujui" value={formatRM(t.agreedSen)} />}
-          {extras > 0 && <Row label="Tambahan diluluskan" value={formatRM(extras)} />}
-          {!proceeded && t.status === "TIDAK_DAPAT_DIBAIKI" && <Row label="Yuran diagnosis" value={formatRM(charge.diagnosisFeeSen)} />}
-          <Row label="Deposit" value={formatRM(t.depositSen)} />
-          {(proceeded || t.status === "TIDAK_DAPAT_DIBAIKI") && <Row label="Baki" value={formatRM(charge.balanceSen)} strong />}
+          {pay.agreedSen !== null && <Row label="Harga dipersetujui" value={formatRM(pay.agreedSen)} />}
+          {pay.extrasSen > 0 && <Row label="Tambahan diluluskan" value={formatRM(pay.extrasSen)} />}
+          {pay.diagnosisFeeSen !== null && <Row label="Yuran diagnosis" value={formatRM(pay.diagnosisFeeSen)} />}
+          <Row label="Deposit" value={formatRM(pay.depositSen)} />
+          {pay.paidSen !== null && <Row label="Telah dibayar" value={formatRM(pay.paidSen)} />}
+          {pay.balanceSen !== null && <Row label="Baki" value={formatRM(pay.balanceSen)} strong />}
         </section>
       )}
 

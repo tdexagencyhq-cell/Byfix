@@ -123,5 +123,44 @@ test("Menunggu kelulusan: pautan /q/", async ({ page }) => {
   });
   await page.goto("/t/statuspage-extra-token-4-abcdefgh");
   const href = await page.getByRole("link", { name: "Lihat dan luluskan" }).getAttribute("href");
-  expect(href).toMatch(/^\/q\/quote-token-pending-abcdefgh/);
+  // Unsigned: the shared status page never carries a number-bound approval link (final review I3).
+  expect(href).toBe("/q/quote-token-pending-abcdefgh");
+});
+
+const paySection = (page: import("@playwright/test").Page) =>
+  page.locator("section").filter({ has: page.getByRole("heading", { name: "Bayaran" }) });
+
+test("selepas bayaran: Telah dibayar dan baki RM 0.00", async ({ page }) => {
+  const t = await make(5, { status: "SELESAI", depositSen: 2000, paymentSen: 8000, paidAt: new Date(), warrantyEndsAt: new Date(Date.now() + 90 * 86400_000) });
+  const id = await staffId();
+  await db.statusEvent.createMany({
+    data: [
+      { ticketId: t.id, from: "QC", to: "SIAP_DIAMBIL", staffId: id },
+      { ticketId: t.id, from: "SIAP_DIAMBIL", to: "SELESAI", staffId: id },
+    ],
+  });
+  await page.goto("/t/statuspage-extra-token-5-abcdefgh");
+  const pay = paySection(page);
+  await expect(pay).toContainText(/Harga dipersetujui\s*RM 100\.00/);
+  await expect(pay).toContainText(/Telah dibayar\s*RM 100\.00/);
+  await expect(pay).toContainText(/Baki\s*RM 0\.00/);
+  await expect(pay).not.toContainText("Yuran diagnosis");
+});
+
+test("tidak dapat dibaiki lalu selesai: yuran diagnosis sahaja, bukan harga repair", async ({ page }) => {
+  const t = await make(6, { status: "SELESAI", agreedSen: 25000, paymentSen: 2000, paidAt: new Date() });
+  const id = await staffId();
+  await db.statusEvent.createMany({
+    data: [
+      { ticketId: t.id, from: "DIAGNOSIS", to: "TIDAK_DAPAT_DIBAIKI", staffId: id },
+      { ticketId: t.id, from: "TIDAK_DAPAT_DIBAIKI", to: "SELESAI", staffId: id },
+    ],
+  });
+  await page.goto("/t/statuspage-extra-token-6-abcdefgh");
+  const pay = paySection(page);
+  await expect(pay).toContainText(/Yuran diagnosis\s*RM 20\.00/);
+  await expect(pay).toContainText(/Telah dibayar\s*RM 20\.00/);
+  await expect(pay).toContainText(/Baki\s*RM 0\.00/);
+  await expect(pay).not.toContainText("Harga dipersetujui");
+  await expect(pay).not.toContainText("RM 250.00");
 });
