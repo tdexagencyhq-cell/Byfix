@@ -1,6 +1,7 @@
 import type { OutboundMessage, Prisma, Quote } from "@prisma/client";
 import { prisma } from "./db";
 import { UserError } from "./errors";
+import { REVIEW_URL_MISSING } from "./config";
 import { getWhatsAppClient } from "./whatsapp/client";
 import { buildParams, type TemplateName } from "./whatsapp/templates";
 import { approvedExtrasSen, quotePath, ticketCharge } from "./quotes";
@@ -76,7 +77,7 @@ async function plan(ticketId: string, e: NotifyEvent): Promise<Plan | null> {
               jumlah: formatRM(total),
               waranti_hingga: t.warrantyEndsAt ? dateFmt.format(t.warrantyEndsAt) : "-",
               link_status: linkStatus,
-              link_review: process.env.GOOGLE_REVIEW_URL ?? "",
+              link_review: (process.env.GOOGLE_REVIEW_URL ?? "").trim(),
             }),
           };
         }
@@ -118,10 +119,26 @@ async function settle(id: string, data: Prisma.OutboundMessageUpdateManyMutation
   return prisma.outboundMessage.findUniqueOrThrow({ where: { id } });
 }
 
+/** byfix_selesai needs the review link (Meta rejects an empty param): taken from the env at send time, so a resend after the fix works. */
+function withReviewUrl(msg: OutboundMessage): string[] | null {
+  const params = [...(msg.params as string[])];
+  if (msg.template !== "byfix_selesai" || params[4]) return params;
+  const url = (process.env.GOOGLE_REVIEW_URL ?? "").trim();
+  if (!url) return null;
+  params[4] = url;
+  return params;
+}
+
 async function deliver(msg: OutboundMessage): Promise<OutboundMessage> {
+  const params = withReviewUrl(msg);
+  if (!params) {
+    // Config error, not a Meta failure: never sent; shows as a failed message on the ticket for resend once fixed.
+    console.error(`WhatsApp tidak dihantar: ${msg.template} (${REVIEW_URL_MISSING})`);
+    return settle(msg.id, { status: "FAILED", error: REVIEW_URL_MISSING });
+  }
   try {
-    const r = await getWhatsAppClient().sendTemplate(msg.toPhone, msg.template, "ms", msg.params as string[]);
-    return await settle(msg.id, { status: "SENT", error: null, waMessageId: r.id });
+    const r = await getWhatsAppClient().sendTemplate(msg.toPhone, msg.template, "ms", params);
+    return await settle(msg.id, { status: "SENT", error: null, waMessageId: r.id, params: params as Prisma.InputJsonValue });
   } catch (err) {
     logFailure(msg.template, msg.toPhone, err);
     return settle(msg.id, { status: "FAILED", error: errorText(err) });

@@ -171,7 +171,7 @@ Contoh:
 
 Nota kategori: permintaan ulasan boleh menyebabkan Meta mengklasifikasi semula `byfix_selesai` sebagai **Marketing** (kos dan syarat berbeza). Jika itu berlaku, pelan sandaran: buang ayat ulasan ({{5}}) daripada templat (parameter ke-5 dibuang di `templates.ts` dan `notifications.ts`), dan hantar pautan ulasan sebagai mesej teks biasa berasingan dalam tetingkap 24 jam perbualan.
 
-`link_review` diambil daripada `GOOGLE_REVIEW_URL`. Pastikan ia ditetapkan sebelum templat ini digunakan (jika kosong, parameter ke-5 kosong dan Meta akan menolak mesej).
+`link_review` diambil daripada `GOOGLE_REVIEW_URL`, yang **wajib** di produksi: pelayan enggan bermula jika ia kosong. Jika ia kosong ketika menghantar, mesej tidak dihantar ke Meta; ia direkod gagal ("GOOGLE_REVIEW_URL belum ditetapkan") dan boleh dihantar semula selepas ditetapkan.
 
 ## byfix_kod
 

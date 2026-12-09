@@ -29,7 +29,7 @@ Salin `.env.example` kepada `.env` lalu isi semua nilai di bawah.
 | `WA_VERIFY_TOKEN` | Kata sulit yang anda reka sendiri; Meta menghantarnya semasa mengesahkan webhook | `openssl rand -hex 24` |
 | `WA_APP_SECRET` | App Secret aplikasi Meta; digunakan untuk mengesahkan setiap mesej webhook benar-benar daripada Meta | Meta > App settings > Basic > App secret |
 | `PUBLIC_BASE_URL` | Alamat awam sistem, tanpa `/` di hujung, contoh `https://sistem.byfix.my`. Digunakan untuk pautan dalam WhatsApp | Domain anda |
-| `GOOGLE_REVIEW_URL` | Pautan ulasan Google Business; dihantar dalam mesej Selesai | Google Business Profile > Get more reviews |
+| `GOOGLE_REVIEW_URL` | **Wajib.** Pautan ulasan Google Business; dihantar dalam mesej Selesai. Jika kosong, pelayan produksi **enggan bermula** (Meta menolak parameter kosong); jika dibuang selepas bermula, mesej Selesai ditanda gagal (merah pada tiket) dan boleh "Hantar semula" selepas ditetapkan | Google Business Profile > Get more reviews |
 | `SEED_OWNER_PASSWORD` | Kata laluan awal akaun `owner`. Hanya diperlukan semasa seed | Reka kata laluan panjang; tukar selepas log masuk pertama |
 | `JOBS_SECRET` | Kata laluan untuk memanggil `/api/jobs` oleh cron. Jika kosong, semua panggilan ditolak | `openssl rand -hex 32` |
 | `TV_TOKEN` | Token peranti TV kedai. **Sekurang-kurangnya 24 aksara**; jika lebih pendek atau kosong, `/tv` ditutup (404) | `openssl rand -hex 32` |
@@ -165,7 +165,7 @@ Sandaran mengandungi data peribadi pelanggan (PDPA), jadi **setiap fail sandaran
 
 ## 11. Senarai semak sebelum go-live
 
-- [ ] `.env` lengkap, `TV_TOKEN` sekurang-kurangnya 24 aksara
+- [ ] `.env` lengkap, `TV_TOKEN` sekurang-kurangnya 24 aksara, `GOOGLE_REVIEW_URL` ditetapkan (wajib; tanpanya `npm run start` keluar dengan ralat)
 - [ ] `prisma migrate deploy` dan seed berjaya; log masuk `owner` dan tukar kata laluan (pautan "Tukar kata laluan" di bar atas, sekurang-kurangnya 10 aksara)
 - [ ] Cron `/api/jobs` berjalan (semak dengan curl, mesti dapat 200)
 - [ ] Webhook Meta disahkan; semua templat diluluskan

@@ -5,6 +5,7 @@ import { createQuote, recordPayment, verifyQuotePhone } from "@/server/quotes";
 import { notifyTicketEvent, resendMessage, notifyPartsLate, notifyQuoteReminder } from "@/server/notifications";
 import { FakeWhatsAppClient, CloudApiClient, setWhatsAppClient } from "@/server/whatsapp/client";
 import { WhatsAppOtpSender } from "@/server/whatsapp/otp-sender";
+import { getTimeline } from "@/server/board";
 import { resetDb, makeStaff, validInput, addPhotos, addQcChecklist } from "./helpers";
 
 const fake = new FakeWhatsAppClient();
@@ -135,12 +136,18 @@ test("counter payment sends exactly one byfix_selesai per recipient", async () =
   expect(fake.calls).toHaveLength(2);
 });
 
-test("empty GOOGLE_REVIEW_URL sends an empty param", async () => {
+test("empty GOOGLE_REVIEW_URL: byfix_selesai is refused (FAILED, logged), never sent; resend works once set (R20)", async () => {
   process.env.GOOGLE_REVIEW_URL = "";
   const t = await mk();
   const msgs = await notifyTicketEvent(t.id, { kind: "STATUS", to: "SELESAI" });
   expect(msgs).toHaveLength(1);
-  expect(fake.calls[0].params[4]).toBe("");
+  expect(msgs[0]).toMatchObject({ status: "FAILED", error: "GOOGLE_REVIEW_URL belum ditetapkan; mesej Selesai tidak dihantar" });
+  expect(fake.calls).toHaveLength(0);
+  expect((await getTimeline(t.id)).some((i) => i.failed && i.messageId === msgs[0].id)).toBe(true);
+  process.env.GOOGLE_REVIEW_URL = "https://g.page/r/byfix/review";
+  const again = await resendMessage(msgs[0].id);
+  expect(again.status).toBe("SENT");
+  expect(fake.calls[0].params[4]).toBe("https://g.page/r/byfix/review");
 });
 
 test("quote sent: each recipient gets a link signed for their own phone, once", async () => {
