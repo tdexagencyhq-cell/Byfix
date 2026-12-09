@@ -1,8 +1,8 @@
 import { prisma } from "./db";
 
 /**
- * Actions written by the app today. Stored as a plain string (older rows and dynamic
- * actions such as `QUOTE_WITHDRAWN: <reason>` stay valid); this union only documents and autocompletes.
+ * Actions written by the app today. Stored as a plain string; this union only documents and autocompletes.
+ * Actions are fixed codes and never carry free text (older `QUOTE_*: <note>` rows are scrubbed on anonymisation).
  * Mapping from the PDPA wording: VIEW_CUSTOMER = customer.view, EXPORT_CUSTOMER = customer.export,
  * REVEAL_PASSWORD = PASSWORD_REVEAL, EDIT_CUSTOMER = customer.edit.
  */
@@ -14,6 +14,9 @@ export type KnownAuditAction =
   | "PASSWORD_REVEAL"
   | "LINK_CUSTOMER_IN_PERSON"
   | "PAYMENT_RECORDED"
+  | "QUOTE_STAFF_SETUJU"
+  | "QUOTE_STAFF_TOLAK"
+  | "QUOTE_WITHDRAWN"
   | "OVERRIDE_GUARD"
   | "photos.purge"
   | "pdpa.incident"

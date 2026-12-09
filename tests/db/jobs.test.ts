@@ -202,8 +202,21 @@ test("/api/jobs auth: fails closed and checks the bearer secret", async () => {
     expect((await post()).status).toBe(401);
     const ok = await post("Bearer s3cret");
     expect(ok.status).toBe(200);
-    expect(Object.keys(await ok.json()).sort()).toEqual(["anonymised", "draftsPurged", "partsLate", "photosPurged", "quoteReminders", "stuckMessages"]);
+    expect(Object.keys(await ok.json()).sort()).toEqual(["anonymised", "draftsPurged", "otpPurged", "partsLate", "photosPurged", "quoteReminders", "stuckMessages"]);
   } finally {
     process.env.JOBS_SECRET = orig;
   }
+});
+
+test("OTP rows older than 24 h are deleted", async () => {
+  const now = new Date("2026-12-09T12:00:00Z");
+  await prisma.otpCode.createMany({
+    data: [
+      { phone: "60123456789", codeHash: "x", expiresAt: now, createdAt: new Date(now.getTime() - 25 * 3600_000) },
+      { phone: "60123456789", codeHash: "y", expiresAt: now, createdAt: new Date(now.getTime() - 23 * 3600_000) },
+    ],
+  });
+  const r = await runJobs(now, storage);
+  expect(r.otpPurged).toBe(1);
+  expect((await prisma.otpCode.findMany()).map((o) => o.codeHash)).toEqual(["y"]);
 });

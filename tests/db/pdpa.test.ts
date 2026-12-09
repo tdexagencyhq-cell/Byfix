@@ -236,3 +236,44 @@ test("export covers all conversations and refuses anonymised customers", async (
   await prisma.customer.update({ where: { id: custId }, data: { anonymisedAt: new Date() } });
   await expect(exportCustomerData(custId, ownerId)).rejects.toThrow("Pelanggan tidak dijumpai");
 });
+
+test("anonymise also clears approving numbers, OTP rows, override reasons, notes, IMEI and audit note text", async () => {
+  const old = new Date("2023-01-20T00:00:00Z");
+  const t = await prisma.ticket.findFirstOrThrow({ where: { customerId: custId } });
+  const other = await createTicket({ ...validInput, phone: "0199998888", name: "Siti" }, counterId);
+  const mkQ = (ticketId: string, token: string, decidedBy: string) =>
+    prisma.quote.create({ data: { ticketId, token, items: [], extraSen: 100, decision: "SETUJU", decidedBy, decidedAt: old, sentAt: old } });
+  const byPrimary = await mkQ(t.id, "qa1", PHONE);
+  const byAlt = await mkQ(t.id, "qa2", "60198765432");
+  const byStaff = await mkQ(t.id, "qa3", `staf:${counterId}`);
+  const otherQ = await mkQ(other.id, "qa4", "60199998888");
+  await prisma.ticketNote.create({ data: { ticketId: t.id, staffId: counterId, body: "Pelanggan Ali tinggal di Jalan 1", at: old } });
+  await prisma.override.create({ data: { ticketId: t.id, staffId: ownerId, guard: "AFTER_PHOTOS", reason: "Ali minta cepat", at: old, usedAt: old } });
+  await prisma.auditLog.createMany({
+    data: [
+      { staffId: counterId, action: "QUOTE_STAFF_SETUJU: Ali setuju melalui panggilan", targetId: byStaff.id },
+      { staffId: counterId, action: "QUOTE_WITHDRAWN: Ali tarik balik", targetId: otherQ.id },
+    ],
+  });
+  await prisma.otpCode.createMany({
+    data: [
+      { phone: PHONE, codeHash: "h", expiresAt: old },
+      { phone: "60199998888", codeHash: "h2", expiresAt: old },
+    ],
+  });
+  expect(await anonymiseInactive(new Date("2026-02-02T00:00:00Z"), storage)).toBe(1);
+
+  const qs = await prisma.quote.findMany({ where: { id: { in: [byPrimary.id, byAlt.id, byStaff.id, otherQ.id] } } });
+  const by = Object.fromEntries(qs.map((q) => [q.id, q.decidedBy]));
+  expect(by[byPrimary.id]).toBe("anon");
+  expect(by[byAlt.id]).toBe("anon");
+  expect(by[byStaff.id]).toBe(`staf:${counterId}`);
+  expect(by[otherQ.id]).toBe("60199998888"); // another customer's ticket is untouched
+  expect((await prisma.ticket.findUniqueOrThrow({ where: { id: t.id } })).imei).toBeNull();
+  expect((await prisma.ticket.findUniqueOrThrow({ where: { id: other.id } })).imei).not.toBeNull();
+  expect((await prisma.ticketNote.findMany({ where: { ticketId: t.id } })).map((n) => n.body)).toEqual(["[dipadam]"]);
+  expect((await prisma.override.findFirstOrThrow({ where: { ticketId: t.id } })).reason).toBe("[dipadam]");
+  expect((await prisma.auditLog.findFirstOrThrow({ where: { targetId: byStaff.id } })).action).toBe("QUOTE_STAFF_SETUJU");
+  expect((await prisma.auditLog.findFirstOrThrow({ where: { targetId: otherQ.id } })).action).toBe("QUOTE_WITHDRAWN: Ali tarik balik");
+  expect((await prisma.otpCode.findMany()).map((o) => o.phone)).toEqual(["60199998888"]);
+});

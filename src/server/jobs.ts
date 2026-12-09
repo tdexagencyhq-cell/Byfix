@@ -20,6 +20,7 @@ export interface JobResult {
   draftsPurged: number;
   stuckMessages: number;
   anonymised: number;
+  otpPurged: number;
   /** True when another run held the lock and nothing was done. */
   skipped?: boolean;
 }
@@ -145,6 +146,12 @@ async function photosPurge(now: Date, storage: Storage): Promise<number> {
   return purged;
 }
 
+/** OTP codes are only useful for 5 minutes; rows (with the phone) are kept at most 24 h. */
+async function purgeOldOtp(now: Date): Promise<number> {
+  const r = await prisma.otpCode.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - DAY_MS) } } });
+  return r.count;
+}
+
 async function runAll(now: Date, storage: Storage): Promise<JobResult> {
   return {
     quoteReminders: await isolated("quoteReminders", () => quoteReminders(now)),
@@ -153,6 +160,7 @@ async function runAll(now: Date, storage: Storage): Promise<JobResult> {
     draftsPurged: await isolated("draftsPurged", () => purgeStaleDrafts(now, storage)),
     stuckMessages: await isolated("stuckMessages", () => stuckMessages(now)),
     anonymised: await isolated("anonymised", () => anonymiseInactive(now, storage)),
+    otpPurged: await isolated("otpPurged", () => purgeOldOtp(now)),
   };
 }
 
@@ -164,7 +172,7 @@ export async function runJobs(now: Date, storage: Storage = getStorage()): Promi
   return prisma.$transaction(
     async (tx) => {
       const [{ got }] = await tx.$queryRaw<{ got: boolean }[]>`SELECT pg_try_advisory_xact_lock(${LOCK_KEY}) AS got`;
-      if (!got) return { quoteReminders: 0, partsLate: 0, photosPurged: 0, draftsPurged: 0, stuckMessages: 0, anonymised: 0, skipped: true };
+      if (!got) return { quoteReminders: 0, partsLate: 0, photosPurged: 0, draftsPurged: 0, stuckMessages: 0, anonymised: 0, otpPurged: 0, skipped: true };
       return runAll(now, storage);
     },
     { timeout: 10 * 60_000, maxWait: 10_000 },

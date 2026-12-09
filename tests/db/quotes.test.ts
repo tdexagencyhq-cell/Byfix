@@ -299,7 +299,7 @@ test("staff withdraws quote: ticket can move on and the customer link is dead", 
   const r = await changeStatus(t.id, "SEDANG_BAIKI", techId, cur.version);
   expect(r.status).toBe("SEDANG_BAIKI");
   expect((await decideQuote(q.token, "SETUJU", "60111")).changed).toBe(false);
-  expect(await prisma.auditLog.count({ where: { action: { startsWith: "QUOTE_WITHDRAWN" }, targetId: q.id } })).toBe(1);
+  expect(await prisma.auditLog.count({ where: { action: "QUOTE_WITHDRAWN", targetId: q.id } })).toBe(1);
   // withdrawn quote is not billed
   expect((await prisma.quote.findUniqueOrThrow({ where: { id: q.id } })).decidedBy).toBe(`tarik:${techId}`);
 });
@@ -311,7 +311,7 @@ test("staff records a phone decision with a required note, audited", async () =>
   expect(r.changed).toBe(true);
   expect(r.quote.decidedBy).toBe(`staf:${techId}`);
   expect((await getTicket(t.id)).status).toBe("SEDANG_BAIKI");
-  expect(await prisma.auditLog.count({ where: { action: { startsWith: "QUOTE_STAFF_SETUJU" }, targetId: q.id } })).toBe(1);
+  expect(await prisma.auditLog.count({ where: { action: "QUOTE_STAFF_SETUJU", targetId: q.id } })).toBe(1);
   expect(await prisma.ticketNote.count({ where: { ticketId: t.id } })).toBe(1);
   await expect(staffDecideQuote(q.id, techId, "TOLAK", "lagi")).rejects.toThrow();
 });

@@ -444,7 +444,8 @@ export async function staffDecideQuote(
   }
   if (!r.changed) throw new UserError("Sebut harga ini sudah diputuskan");
   await prisma.ticketNote.create({ data: { ticketId: q.ticketId, staffId, body: `Keputusan ${decision} direkod oleh staf bagi pihak pelanggan: ${text}` } });
-  await audit(staffId, `QUOTE_STAFF_${decision}: ${text}`, q.id);
+  // Fixed action code: the note text lives in the TicketNote (scrubbed on anonymisation), never in the audit row.
+  await audit(staffId, `QUOTE_STAFF_${decision}`, q.id);
   return r;
 }
 
@@ -464,7 +465,7 @@ export async function withdrawQuote(quoteId: string, staffId: string, note: stri
     if (count !== 1) throw new UserError("Sebut harga ini sudah diputuskan");
   });
   await prisma.ticketNote.create({ data: { ticketId: q.ticketId, staffId, body: `Sebut harga ditarik balik: ${text}` } });
-  await audit(staffId, `QUOTE_WITHDRAWN: ${text}`, quoteId);
+  await audit(staffId, "QUOTE_WITHDRAWN", quoteId);
 }
 
 export interface PublicQuoteView {

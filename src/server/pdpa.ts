@@ -229,7 +229,26 @@ async function anonymiseOne(id: string, phone: string, cutoff: Date, now: Date, 
     });
     await tx.ticketPhoto.deleteMany({ where: { ticketId: { in: ticketIds } } });
     await tx.quote.updateMany({ where: { ticketId: { in: ticketIds } }, data: { mediaKeys: [] } });
-    await tx.ticket.updateMany({ where: { id: { in: ticketIds } }, data: { altPhone: null, altRelation: null, secretSealed: null, howDamaged: null } });
+    await tx.ticket.updateMany({ where: { id: { in: ticketIds } }, data: { altPhone: null, altRelation: null, secretSealed: null, howDamaged: null, imei: null } });
+    // Approving numbers (primary or alternate) recorded on quotes; staff/auto/withdrawal markers carry no phone.
+    await tx.quote.updateMany({
+      where: {
+        ticketId: { in: ticketIds },
+        decidedBy: { not: null },
+        NOT: [{ decidedBy: "auto" }, { decidedBy: { startsWith: "staf:" } }, { decidedBy: { startsWith: "tarik:" } }],
+      },
+      data: { decidedBy: "anon" },
+    });
+    // Free text written about this customer's tickets (Ruling R19).
+    await tx.ticketNote.updateMany({ where: { ticketId: { in: ticketIds } }, data: { body: ANON_BODY } });
+    await tx.override.updateMany({ where: { ticketId: { in: ticketIds } }, data: { reason: ANON_BODY } });
+    const quoteIds = (await tx.quote.findMany({ where: { ticketId: { in: ticketIds } }, select: { id: true } })).map((q) => q.id);
+    const targets = [...ticketIds, ...quoteIds];
+    if (targets.length) {
+      // Legacy audit rows embedded staff notes after "CODE: "; keep the code, drop the text.
+      await tx.$executeRaw`UPDATE "AuditLog" SET "action" = split_part("action", ':', 1) WHERE "targetId" = ANY(${targets}) AND "action" LIKE '%:%'`;
+    }
+    await tx.otpCode.deleteMany({ where: { phone } });
     // Own tickets' notifications, plus ticketless messages to this number. Other customers' tickets are untouched.
     await tx.outboundMessage.updateMany({
       where: { OR: [{ ticketId: { in: ticketIds } }, { ticketId: null, toPhone: phone }] },
