@@ -58,7 +58,9 @@ async function makeTicket(n: number, tech: string, over: Record<string, unknown>
 }
 
 test.beforeAll(async () => {
+  // Idempotent: if a failed serial run restarts the worker, beforeAll runs again and the unique phones must not collide.
   await db.$executeRawUnsafe('TRUNCATE TABLE "Ticket" CASCADE');
+  await db.customer.deleteMany({ where: { phone: { in: [1, 2, 3, 4].map((n) => `6019900${String(n).padStart(4, "0")}`) } } });
   const tech = await db.staff.findUniqueOrThrow({ where: { username: "teknik1" } });
   const t1 = await makeTicket(1, tech.id);
   await makeTicket(2, tech.id, { etaDone: new Date(Date.now() - 86400_000) });

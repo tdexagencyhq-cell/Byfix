@@ -101,10 +101,10 @@ test("tv token: constant-time compare, fails closed when unset", () => {
     process.env.TV_TOKEN = "";
     expect(tvTokenValid("")).toBe(false);
     expect(tvTokenValid(undefined)).toBe(false);
-    process.env.TV_TOKEN = "secret-token";
-    expect(tvTokenValid("secret-token")).toBe(true);
-    expect(tvTokenValid("secret-tokeN")).toBe(false);
-    expect(tvTokenValid(["secret-token"])).toBe(false);
+    process.env.TV_TOKEN = "secret-token-0123456789-abcdef";
+    expect(tvTokenValid("secret-token-0123456789-abcdef")).toBe(true);
+    expect(tvTokenValid("secret-token-0123456789-abcdeF")).toBe(false);
+    expect(tvTokenValid(["secret-token-0123456789-abcdef"])).toBe(false);
   } finally {
     process.env.TV_TOKEN = old;
   }

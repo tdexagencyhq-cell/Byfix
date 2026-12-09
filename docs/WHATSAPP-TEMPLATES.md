@@ -1,0 +1,152 @@
+# Templat WhatsApp (Meta Cloud API)
+
+Hantar semua templat di bawah ke Meta (WhatsApp Manager > Message templates) dengan bahasa **Malay (`ms`)**. Nama, urutan parameter `{{1}}`, `{{2}}`... dan kategori mesti **sama tepat** dengan `src/server/whatsapp/templates.ts`; jika tidak, penghantaran akan ditolak Meta. Jika anda ubah satu templat, kemas kini fail itu sekali.
+
+Semua templat berkategori **Utility**, kecuali `byfix_kod` yang berkategori **Authentication**. Pautan dalam parameter ialah URL penuh (`PUBLIC_BASE_URL` + laluan). Tiada parameter boleh bermula atau berakhir dengan baris baharu.
+
+| Templat | Kategori | Bahasa | Bila dihantar |
+|---|---|---|---|
+| `byfix_diterima` | Utility | ms | Tiket dicipta (DITERIMA) |
+| `byfix_kelulusan` | Utility | ms | Sebut harga baharu dihantar |
+| `byfix_kelulusan_ingat` | Utility | ms | Sebut harga belum dijawab 24 jam |
+| `byfix_tunggu_part` | Utility | ms | Status Tunggu part |
+| `byfix_part_lewat` | Utility | ms | Tarikh anggaran part sudah lepas |
+| `byfix_siap` | Utility | ms | Siap diambil |
+| `byfix_selesai` | Utility | ms | Selesai (invois, waranti, pautan ulasan) |
+| `byfix_kod` | Authentication | ms | Kod pengesahan check-in `/daftar` |
+
+Setiap templat dihantar kepada nombor utama **dan** nombor alternatif pelanggan (jika ada).
+
+---
+
+## byfix_diterima
+
+Kategori: Utility. Bahasa: ms.
+
+Parameter: 1 `nama`, 2 `no_tiket`, 3 `model`, 4 `anggaran_siap`, 5 `link_status`
+
+Badan:
+
+```
+Hai {{1}}, BYFIX telah menerima peranti anda. No. tiket: {{2}}. Peranti: {{3}}. Anggaran siap: {{4}}. Semak status bila-bila masa di {{5}}
+```
+
+Contoh:
+
+> Hai Aminah, BYFIX telah menerima peranti anda. No. tiket: R-2612-0003. Peranti: Apple iPhone 11. Anggaran siap: 20 Dis 2026. Semak status bila-bila masa di https://byfix.example/t/AbC123...
+
+## byfix_kelulusan
+
+Kategori: Utility. Bahasa: ms.
+
+Parameter: 1 `no_tiket`, 2 `model`, 3 `harga_baru`, 4 `link_kelulusan`
+
+Badan:
+
+```
+Tiket {{1}} ({{2}}): technician kami telah semak peranti anda. Harga baharu: {{3}}. Sila lihat butiran dan beri persetujuan anda di {{4}}
+```
+
+Contoh:
+
+> Tiket R-2612-0003 (Apple iPhone 11): technician kami telah semak peranti anda. Harga baharu: RM 330.00. Sila lihat butiran dan beri persetujuan anda di https://byfix.example/q/Xy9...
+
+## byfix_kelulusan_ingat
+
+Kategori: Utility. Bahasa: ms.
+
+Parameter: 1 `no_tiket`, 2 `link_kelulusan`
+
+Badan:
+
+```
+Peringatan: tiket {{1}} masih menunggu keputusan anda. Repair tidak diteruskan sehingga anda bersetuju. Sila jawab di {{2}}
+```
+
+Contoh:
+
+> Peringatan: tiket R-2612-0003 masih menunggu keputusan anda. Repair tidak diteruskan sehingga anda bersetuju. Sila jawab di https://byfix.example/q/Xy9...
+
+## byfix_tunggu_part
+
+Kategori: Utility. Bahasa: ms.
+
+Parameter: 1 `no_tiket`, 2 `tarikh_anggaran`, 3 `link_status`
+
+Badan:
+
+```
+Tiket {{1}}: repair anda sedang menunggu alat ganti. Anggaran alat ganti sampai: {{2}}. Status terkini: {{3}}
+```
+
+Contoh:
+
+> Tiket R-2612-0003: repair anda sedang menunggu alat ganti. Anggaran alat ganti sampai: 22 Dis 2026. Status terkini: https://byfix.example/t/AbC123...
+
+## byfix_part_lewat
+
+Kategori: Utility. Bahasa: ms.
+
+Parameter: 1 `no_tiket`, 2 `link_status`
+
+Badan:
+
+```
+Tiket {{1}}: alat ganti anda lewat daripada tarikh yang dijangka. Kami sedang menyemaknya dan akan menghubungi anda. Status terkini: {{2}}
+```
+
+Contoh:
+
+> Tiket R-2612-0003: alat ganti anda lewat daripada tarikh yang dijangka. Kami sedang menyemaknya dan akan menghubungi anda. Status terkini: https://byfix.example/t/AbC123...
+
+## byfix_siap
+
+Kategori: Utility. Bahasa: ms.
+
+Parameter: 1 `no_tiket`, 2 `model`, 3 `baki`, 4 `link_status`
+
+Badan:
+
+```
+Berita baik! Tiket {{1}}: {{2}} anda sudah siap dan boleh diambil di BYFIX. Baki untuk dibayar: {{3}}. Butiran: {{4}}
+```
+
+Contoh:
+
+> Berita baik! Tiket R-2612-0003: Apple iPhone 11 anda sudah siap dan boleh diambil di BYFIX. Baki untuk dibayar: RM 330.00. Butiran: https://byfix.example/t/AbC123...
+
+## byfix_selesai
+
+Kategori: Utility. Bahasa: ms.
+
+Parameter: 1 `no_tiket`, 2 `jumlah`, 3 `waranti_hingga`, 4 `link_status`, 5 `link_review`
+
+Badan:
+
+```
+Terima kasih! Tiket {{1}} telah selesai. Jumlah dibayar: {{2}}. Waranti sehingga: {{3}}. Invois dan kad waranti: {{4}}. Jika anda berpuas hati, bantu kami dengan ulasan Google: {{5}}
+```
+
+Contoh:
+
+> Terima kasih! Tiket R-2612-0003 telah selesai. Jumlah dibayar: RM 330.00. Waranti sehingga: 20 Mac 2027. Invois dan kad waranti: https://byfix.example/t/AbC123... Jika anda berpuas hati, bantu kami dengan ulasan Google: https://g.page/r/xxxx/review
+
+`link_review` diambil daripada `GOOGLE_REVIEW_URL`. Pastikan ia ditetapkan sebelum templat ini digunakan (jika kosong, parameter ke-5 kosong dan Meta akan menolak mesej).
+
+## byfix_kod
+
+Kategori: **Authentication**. Bahasa: ms.
+
+Parameter: 1 `kod`
+
+Badan (Authentication menggunakan teks tetap Meta; pilih bahasa Malay dan hidupkan "Add security recommendation" serta "Code expiry" mengikut keperluan):
+
+```
+{{1}} ialah kod pengesahan anda.
+```
+
+Contoh:
+
+> 482913 ialah kod pengesahan anda.
+
+Nota: pelayan menghantar kod sebagai parameter badan dan juga parameter butang "Copy code" (URL button, indeks 0), seperti yang diwajibkan Meta untuk templat Authentication. Kod sah selama 5 minit.
