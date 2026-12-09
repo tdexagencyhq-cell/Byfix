@@ -8,6 +8,7 @@ import { endOfKlDay } from "@/domain/board";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const STUCK_MS = 15 * 60 * 1000;
 const RETENTION_NO_WARRANTY_MS = 30 * DAY_MS;
+const PURGE_BATCH = 200;
 const LOCK_KEY = 7_160_001; // arbitrary app-wide advisory lock id for runJobs
 export const STUCK_ERROR = "Tergantung — sila hantar semula";
 
@@ -32,15 +33,17 @@ async function isolated(name: string, fn: () => Promise<number>): Promise<number
 }
 
 async function quoteReminders(now: Date): Promise<number> {
-  const quotes = await prisma.quote.findMany({
-    where: { decision: null, autoApproved: false, remindedAt: null, ticket: { status: "MENUNGGU_KELULUSAN" } },
+  // Latest pending quote per ticket: the same quote notifyQuoteReminder picks (see latestPendingQuote).
+  const latest = await prisma.quote.findMany({
+    where: { decision: null, autoApproved: false, ticket: { status: "MENUNGGU_KELULUSAN" } },
+    orderBy: [{ ticketId: "asc" }, { sentAt: "desc" }],
+    distinct: ["ticketId"],
     select: { ticketId: true, sentAt: true, decision: true, remindedAt: true },
   });
-  const ids = [...new Set(quotes.filter((q) => needsReminder(q, now)).map((q) => q.ticketId))];
   let n = 0;
-  for (const id of ids) {
-    // notifyQuoteReminder only marks remindedAt after a successful send, and skips already-reminded quotes.
-    const sent = await notifyQuoteReminder(id);
+  for (const q of latest) {
+    if (!needsReminder(q, now)) continue;
+    const sent = await notifyQuoteReminder(q.ticketId);
     if (sent.some((m) => m.status === "SENT")) n++;
   }
   return n;
@@ -70,7 +73,7 @@ async function partsLate(now: Date): Promise<number> {
 
 async function stuckMessages(now: Date): Promise<number> {
   const r = await prisma.outboundMessage.updateMany({
-    where: { status: "QUEUED", createdAt: { lt: new Date(now.getTime() - STUCK_MS) } },
+    where: { status: "QUEUED", queuedAt: { lt: new Date(now.getTime() - STUCK_MS) } },
     data: { status: "FAILED", error: STUCK_ERROR },
   });
   return r.count;
@@ -78,8 +81,23 @@ async function stuckMessages(now: Date): Promise<number> {
 
 /** Photos/media are kept for the warranty, or 30 days after payment (else completion) when there is none. */
 async function photosPurge(now: Date, storage: Storage): Promise<number> {
+  const retentionEnd = new Date(now.getTime() - RETENTION_NO_WARRANTY_MS);
   const tickets = await prisma.ticket.findMany({
-    where: { status: "SELESAI", OR: [{ photos: { some: {} } }, { quotes: { some: { mediaKeys: { isEmpty: false } } } }] },
+    where: {
+      status: "SELESAI",
+      AND: [
+        { OR: [{ photos: { some: {} } }, { quotes: { some: { mediaKeys: { isEmpty: false } } } }] },
+        {
+          OR: [
+            { warrantyEndsAt: { lt: now } },
+            { warrantyEndsAt: null, paidAt: { lt: retentionEnd } },
+            { warrantyEndsAt: null, paidAt: null, events: { some: { to: "SELESAI", at: { lt: retentionEnd } } } },
+          ],
+        },
+      ],
+    },
+    orderBy: { createdAt: "asc" },
+    take: PURGE_BATCH,
     include: {
       photos: true,
       quotes: { where: { mediaKeys: { isEmpty: false } } },

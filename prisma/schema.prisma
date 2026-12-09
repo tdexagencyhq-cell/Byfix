@@ -296,6 +296,8 @@ model OutboundMessage {
   error       String?
   waMessageId String?
   createdAt   DateTime      @default(now())
+  /// When the row last entered QUEUED (create or resend); the stuck-message sweep keys off this.
+  queuedAt    DateTime      @default(now())
 
   @@index([waMessageId])
 }

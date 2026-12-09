@@ -29,14 +29,14 @@ function errorText(err: unknown): string {
 }
 
 /** Pending, customer-facing quote that a kelulusan message should point to. */
-function latestPendingQuote(ticketId: string): Promise<Quote | null> {
+export function latestPendingQuote(ticketId: string): Promise<Quote | null> {
   return prisma.quote.findFirst({
     where: { ticketId, decision: null, autoApproved: false },
     orderBy: { sentAt: "desc" },
   });
 }
 
-type Plan = { template: TemplateName; params: (phone: string) => string[]; after?: () => Promise<void> };
+type Plan = { template: TemplateName; params: (phone: string) => string[] };
 
 async function plan(ticketId: string, e: NotifyEvent): Promise<Plan | null> {
   const t = await prisma.ticket.findUnique({ where: { id: ticketId } });
@@ -84,26 +84,28 @@ async function plan(ticketId: string, e: NotifyEvent): Promise<Plan | null> {
     }
     case "QUOTE_REMINDER": {
       const q = await latestPendingQuote(ticketId);
-      if (!q || q.remindedAt) return null;
+      if (!q) return null;
       const link = kelulusan(q);
-      return {
-        template: "byfix_kelulusan_ingat",
-        params: (p) => buildParams("byfix_kelulusan_ingat", { no_tiket: t.number, link_kelulusan: link(p) }),
-        after: async () => void (await prisma.quote.updateMany({ where: { id: q.id, remindedAt: null }, data: { remindedAt: new Date() } })),
-      };
+      return { template: "byfix_kelulusan_ingat", params: (p) => buildParams("byfix_kelulusan_ingat", { no_tiket: t.number, link_kelulusan: link(p) }) };
     }
     case "PARTS_LATE":
       return { template: "byfix_part_lewat", params: () => buildParams("byfix_part_lewat", { no_tiket: t.number, link_status: linkStatus }) };
   }
 }
 
+/** Writes the outcome only while the row is still QUEUED, so a swept (FAILED) row is never silently overwritten. */
+async function settle(id: string, data: Prisma.OutboundMessageUpdateManyMutationInput): Promise<OutboundMessage> {
+  await prisma.outboundMessage.updateMany({ where: { id, status: "QUEUED" }, data });
+  return prisma.outboundMessage.findUniqueOrThrow({ where: { id } });
+}
+
 async function deliver(msg: OutboundMessage): Promise<OutboundMessage> {
   try {
     const r = await getWhatsAppClient().sendTemplate(msg.toPhone, msg.template, "ms", msg.params as string[]);
-    return await prisma.outboundMessage.update({ where: { id: msg.id }, data: { status: "SENT", error: null, waMessageId: r.id } });
+    return await settle(msg.id, { status: "SENT", error: null, waMessageId: r.id });
   } catch (err) {
     logFailure(msg.template, msg.toPhone, err);
-    return prisma.outboundMessage.update({ where: { id: msg.id }, data: { status: "FAILED", error: errorText(err) } });
+    return settle(msg.id, { status: "FAILED", error: errorText(err) });
   }
 }
 
@@ -126,13 +128,12 @@ export async function notifyTicketEvent(ticketId: string, e: NotifyEvent, opts: 
     });
     out.push(await deliver(queued));
   }
-  if (p.after && out.some((m) => m.status === "SENT")) await p.after();
   return out;
 }
 
 /** Retries a FAILED message with the same template and params. */
 export async function resendMessage(id: string): Promise<OutboundMessage> {
-  const { count } = await prisma.outboundMessage.updateMany({ where: { id, status: "FAILED" }, data: { status: "QUEUED" } });
+  const { count } = await prisma.outboundMessage.updateMany({ where: { id, status: "FAILED" }, data: { status: "QUEUED", queuedAt: new Date() } });
   if (count !== 1) throw new UserError("Hanya mesej yang gagal boleh dihantar semula");
   return deliver(await prisma.outboundMessage.findUniqueOrThrow({ where: { id } }));
 }
@@ -140,4 +141,14 @@ export async function resendMessage(id: string): Promise<OutboundMessage> {
 /** For Task 16's job runner: parts ETA has passed. */
 export const notifyPartsLate = (ticketId: string) => notifyTicketEvent(ticketId, { kind: "PARTS_LATE" });
 /** For Task 16's job runner: quote undecided 24h+ (see needsReminder). */
-export const notifyQuoteReminder = (ticketId: string) => notifyTicketEvent(ticketId, { kind: "QUOTE_REMINDER" });
+/**
+ * Reminds the latest pending quote once. remindedAt is claimed BEFORE sending (so overlapping runs
+ * cannot double-send) and stays set even if every send fails: staff see FAILED rows and resend by hand.
+ */
+export async function notifyQuoteReminder(ticketId: string): Promise<OutboundMessage[]> {
+  const q = await latestPendingQuote(ticketId);
+  if (!q || q.remindedAt) return [];
+  const claim = await prisma.quote.updateMany({ where: { id: q.id, remindedAt: null }, data: { remindedAt: new Date() } });
+  if (claim.count !== 1) return [];
+  return notifyTicketEvent(ticketId, { kind: "QUOTE_REMINDER" });
+}

@@ -1,6 +1,7 @@
 import { test, expect, beforeEach, afterAll } from "vitest";
 import { prisma } from "@/server/db";
 import { createTicket, setTicketEventHandler } from "@/server/tickets";
+import { resendMessage } from "@/server/notifications";
 import { runJobs, STUCK_ERROR } from "@/server/jobs";
 import { FakeStorage } from "@/server/storage";
 import { FakeWhatsAppClient, setWhatsAppClient } from "@/server/whatsapp/client";
@@ -126,13 +127,58 @@ test("storage delete failure leaves the row for next run", async () => {
 test("stuck QUEUED messages become FAILED; fresh ones untouched", async () => {
   const t = await mk();
   const now = new Date("2026-12-05T00:00:00Z");
-  const mkMsg = (createdAt: Date) => prisma.outboundMessage.create({ data: { ticketId: t.id, toPhone: "60123456789", template: "x", params: [], status: "QUEUED", createdAt } });
+  const mkMsg = (queuedAt: Date) => prisma.outboundMessage.create({ data: { ticketId: t.id, toPhone: "60123456789", template: "x", params: [], status: "QUEUED", queuedAt } });
   const old = await mkMsg(new Date(now.getTime() - 16 * 60_000));
   const fresh = await mkMsg(new Date(now.getTime() - 5 * 60_000));
   expect((await runJobs(now, storage)).stuckMessages).toBe(1);
   expect(await prisma.outboundMessage.findUniqueOrThrow({ where: { id: old.id } })).toMatchObject({ status: "FAILED", error: STUCK_ERROR });
   expect((await prisma.outboundMessage.findUniqueOrThrow({ where: { id: fresh.id } })).status).toBe("QUEUED");
   expect(fake.calls).toHaveLength(0);
+});
+
+test("resent old FAILED message is not swept and ends SENT", async () => {
+  const t = await mk();
+  const now = new Date();
+  const old = await prisma.outboundMessage.create({
+    data: { ticketId: t.id, toPhone: "60123456789", template: "byfix_part_lewat", params: [t.number, "https://byfix.test/t/x"], status: "FAILED", error: "x", createdAt: new Date(now.getTime() - 3 * H), queuedAt: new Date(now.getTime() - 3 * H) },
+  });
+  const sent = await resendMessage(old.id);
+  expect(sent.status).toBe("SENT");
+  expect((await runJobs(now, storage)).stuckMessages).toBe(0);
+  expect((await prisma.outboundMessage.findUniqueOrThrow({ where: { id: old.id } })).status).toBe("SENT");
+  expect((await prisma.outboundMessage.findUniqueOrThrow({ where: { id: old.id } })).queuedAt.getTime()).toBeGreaterThan(now.getTime() - 60_000);
+});
+
+test("fresh quote does not trigger an early reminder because of an older undecided quote", async () => {
+  const t = await mk({ status: "MENUNGGU_KELULUSAN" });
+  await prisma.quote.create({ data: { ticketId: t.id, token: "old", items: [], extraSen: 1, mediaKeys: [], sentAt: T0 } });
+  const now = new Date(T0.getTime() + 30 * H);
+  await prisma.quote.create({ data: { ticketId: t.id, token: "new", items: [], extraSen: 2, mediaKeys: [], sentAt: new Date(now.getTime() - H) } });
+  expect((await runJobs(now, storage)).quoteReminders).toBe(0);
+  expect(fake.calls).toHaveLength(0);
+  expect((await runJobs(new Date(now.getTime() + 23 * H), storage)).quoteReminders).toBe(1);
+  expect(fake.calls[0].params[1]).toContain("/q/new?");
+});
+
+test("superseded old quote never re-selects the ticket", async () => {
+  const t = await mk({ status: "MENUNGGU_KELULUSAN" });
+  await prisma.quote.create({ data: { ticketId: t.id, token: "old", items: [], extraSen: 1, mediaKeys: [], sentAt: T0 } });
+  await prisma.quote.create({ data: { ticketId: t.id, token: "new", items: [], extraSen: 2, mediaKeys: [], sentAt: new Date(T0.getTime() + 2 * H) } });
+  expect((await runJobs(new Date(T0.getTime() + 27 * H), storage)).quoteReminders).toBe(1);
+  expect((await runJobs(new Date(T0.getTime() + 60 * H), storage)).quoteReminders).toBe(0);
+  expect(fake.calls).toHaveLength(1);
+});
+
+test("reminder stays claimed when every send fails (no automatic retry)", async () => {
+  const t = await mk({ status: "MENUNGGU_KELULUSAN" });
+  await prisma.quote.create({ data: { ticketId: t.id, token: "q", items: [], extraSen: 1, mediaKeys: [], sentAt: T0 } });
+  const orig = fake.sendTemplate.bind(fake);
+  fake.sendTemplate = async () => { throw new Error("down"); };
+  expect((await runJobs(new Date(T0.getTime() + 25 * H), storage)).quoteReminders).toBe(0);
+  fake.sendTemplate = orig;
+  expect((await runJobs(new Date(T0.getTime() + 26 * H), storage)).quoteReminders).toBe(0);
+  expect(await prisma.outboundMessage.count({ where: { status: "FAILED" } })).toBe(1);
+  expect((await prisma.quote.findFirstOrThrow()).remindedAt).not.toBeNull();
 });
 
 test("stale check-in drafts purged", async () => {
