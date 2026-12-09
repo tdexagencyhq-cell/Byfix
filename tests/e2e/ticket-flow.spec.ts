@@ -152,10 +152,14 @@ test("aliran tiket: sebut harga, kelulusan pelanggan, QC, bayaran, selesai", asy
   await cust.getByLabel("Nombor anda").fill("012-345 6789");
   await cust.getByRole("button", { name: "Nak bercakap dengan technician" }).click();
   await expect(cust.getByText("Technician akan menghubungi anda")).toBeVisible();
+  // A typed number must be the ticket's own number (final review minor c).
+  await cust.getByRole("button", { name: /^SETUJU/ }).click();
+  await expect(cust.getByText("Nombor tidak sepadan dengan tiket ini")).toBeVisible();
+  await cust.getByLabel("Nombor anda").fill("019-900 0001");
   await cust.getByRole("button", { name: /^SETUJU/ }).click();
   await expect(cust.getByText("Anda telah bersetuju")).toBeVisible();
   await cust.reload();
-  await expect(cust.getByText(/Keputusan telah dibuat oleh 012-\*\*\* 6789/)).toBeVisible();
+  await expect(cust.getByText(/Keputusan telah dibuat oleh 019-\*\*\* 0001/)).toBeVisible();
   await ctx.close();
   expect((await db.ticket.findUniqueOrThrow({ where: { id: main } })).status).toBe("SEDANG_BAIKI");
 
