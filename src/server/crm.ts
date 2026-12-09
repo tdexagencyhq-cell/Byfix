@@ -39,13 +39,13 @@ export async function globalSearch(q: string, opts: { includeTickets: boolean })
   }
   if (c.kind === "phone") {
     const cs = await prisma.customer.findMany({
-      where: c.exact ? { phone: c.value } : { phone: { contains: c.value } },
+      where: { anonymisedAt: null, ...(c.exact ? { phone: c.value } : { phone: { contains: c.value } }) },
       select: custSelect, orderBy: { name: "asc" }, take: SEARCH_LIMIT,
     });
     return { directTicketId: null, customers: cs.map(mapC), tickets: [] };
   }
   const cs = await prisma.customer.findMany({
-    where: { name: { contains: c.value, mode: "insensitive" } },
+    where: { anonymisedAt: null, name: { contains: c.value, mode: "insensitive" } },
     select: custSelect, orderBy: { name: "asc" }, take: SEARCH_LIMIT,
   });
   return { directTicketId: null, customers: cs.map(mapC), tickets: [] };
@@ -56,7 +56,7 @@ export interface CustomerRow {
 }
 
 export async function listCustomers(opts: { q?: string; tag?: string; source?: Source }): Promise<CustomerRow[]> {
-  const where: Prisma.CustomerWhereInput = {};
+  const where: Prisma.CustomerWhereInput = { anonymisedAt: null };
   const c = classifyQuery(opts.q ?? "");
   if (c.kind === "phone") where.phone = c.exact ? c.value : { contains: c.value };
   else if (c.kind === "name") where.name = { contains: c.value, mode: "insensitive" };

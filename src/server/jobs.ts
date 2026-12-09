@@ -2,6 +2,7 @@ import { prisma } from "./db";
 import { getStorage, type Storage } from "./storage";
 import { notifyPartsLate, notifyQuoteReminder } from "./notifications";
 import { purgeStaleDrafts } from "./checkin";
+import { anonymiseInactive } from "./pdpa";
 import { needsReminder } from "@/domain/notify-policy";
 import { endOfKlDay } from "@/domain/board";
 
@@ -18,6 +19,7 @@ export interface JobResult {
   photosPurged: number;
   draftsPurged: number;
   stuckMessages: number;
+  anonymised: number;
   /** True when another run held the lock and nothing was done. */
   skipped?: boolean;
 }
@@ -150,6 +152,7 @@ async function runAll(now: Date, storage: Storage): Promise<JobResult> {
     photosPurged: await isolated("photosPurged", () => photosPurge(now, storage)),
     draftsPurged: await isolated("draftsPurged", () => purgeStaleDrafts(now, storage)),
     stuckMessages: await isolated("stuckMessages", () => stuckMessages(now)),
+    anonymised: await isolated("anonymised", () => anonymiseInactive(now, storage)),
   };
 }
 
@@ -161,7 +164,7 @@ export async function runJobs(now: Date, storage: Storage = getStorage()): Promi
   return prisma.$transaction(
     async (tx) => {
       const [{ got }] = await tx.$queryRaw<{ got: boolean }[]>`SELECT pg_try_advisory_xact_lock(${LOCK_KEY}) AS got`;
-      if (!got) return { quoteReminders: 0, partsLate: 0, photosPurged: 0, draftsPurged: 0, stuckMessages: 0, skipped: true };
+      if (!got) return { quoteReminders: 0, partsLate: 0, photosPurged: 0, draftsPurged: 0, stuckMessages: 0, anonymised: 0, skipped: true };
       return runAll(now, storage);
     },
     { timeout: 10 * 60_000, maxWait: 10_000 },

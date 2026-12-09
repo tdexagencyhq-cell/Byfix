@@ -4,11 +4,14 @@ import { UserError } from "./errors";
 import { activeTicketsForPhone } from "./customers";
 import { notifyTicketEvent, statusLink } from "./notifications";
 import { getWhatsAppClient } from "./whatsapp/client";
+import { hasMarketingConsent, recordConsent } from "./consent";
 import { DEFAULT_HOURS, isShopOpen } from "@/domain/business-hours";
 import { maskPhone, normalizePhone } from "@/domain/phone";
 import { STATUS_LABEL } from "@/domain/status";
 
 export const AUTO_REPLY_TEXT = "Terima kasih kerana menghubungi Byfix. Kedai kini tutup dan kami akan membalas pada waktu operasi.";
+export const STOP_KEYWORDS = ["STOP", "BERHENTI", "UNSUBSCRIBE"] as const;
+export const STOP_REPLY_TEXT = "Anda telah berhenti melanggan mesej promosi Byfix. Notifikasi status repair tetap dihantar.";
 export const AUTO_REPLY_TEMPLATE = "auto_reply_tutup";
 export const AUTO_REPLY_GAP_MS = 12 * 3600e3;
 export const REPLY_WINDOW_MS = 24 * 3600e3;
@@ -75,6 +78,24 @@ async function sendAutoReply(conv: Conversation, at: Date): Promise<boolean> {
   }
 }
 
+/** Withdraws marketing consent for the customer matched by phone and confirms once (not again on a Meta retry). */
+async function handleStop(conv: Conversation, phone: string, duplicate: boolean): Promise<void> {
+  const customer = await prisma.customer.findUnique({ where: { phone }, select: { id: true } });
+  if (customer && (!duplicate || (await hasMarketingConsent(customer.id)))) {
+    await recordConsent(customer.id, "MARKETING", false, "WHATSAPP_STOP");
+  }
+  if (duplicate) return;
+  try {
+    const sent = await getWhatsAppClient().sendText(phone, STOP_REPLY_TEXT);
+    await prisma.$transaction([
+      prisma.inboxMessage.create({ data: { conversationId: conv.id, direction: "OUT", body: STOP_REPLY_TEXT, waMessageId: sent.id, at: new Date() } }),
+      prisma.conversation.update({ where: { id: conv.id }, data: { lastMessageAt: new Date() } }),
+    ]);
+  } catch (err) {
+    console.error(`Balasan STOP gagal -> ${maskPhone(phone)} (${err instanceof Error ? err.name : "Error"})`);
+  }
+}
+
 /**
  * Stores an inbound message and, when the shop is closed, sends the auto-reply at most once per 12h per phone.
  * `waMessageId` makes it idempotent: Meta retries must not duplicate the message or double-count unread.
@@ -108,6 +129,12 @@ export async function handleInbound(
     where: { id: conv.id, OR: [{ lastInboundAt: null }, { lastInboundAt: { lt: at } }] },
     data: { lastInboundAt: at },
   });
+
+  // Marketing opt-out. Service (ticket status) notifications are unaffected: they never consult marketing consent.
+  if ((STOP_KEYWORDS as readonly string[]).includes(body.trim().toUpperCase())) {
+    await handleStop(conv, normalized, duplicate);
+    return { autoReplied: false, ...(duplicate && { duplicate }) };
+  }
 
   if (isShopOpen(at, DEFAULT_HOURS)) return { autoReplied: false, ...(duplicate && { duplicate }) };
 

@@ -28,6 +28,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <div className="flex flex-wrap items-center gap-3">
         <Link href="/pelanggan" className="text-byfix-muted underline">← Pelanggan</Link>
         <h1 className="text-2xl font-semibold">{c.name}</h1>
+        {can(staff.roles, "customer.export") && <Link href={`/pelanggan/${c.id}/data`} className="ml-auto underline">Data peribadi</Link>}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">

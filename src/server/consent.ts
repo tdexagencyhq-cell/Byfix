@@ -16,3 +16,13 @@ export async function recordConsent(
     data: { customerId, kind, granted, source, noticeVersion: opts.noticeVersion ?? NOTICE_VERSION, ...(opts.at && { at: opts.at }) },
   });
 }
+
+/** Current marketing choice: the latest MARKETING record wins; no record means no consent. */
+export async function hasMarketingConsent(customerId: string): Promise<boolean> {
+  const latest = await prisma.consent.findFirst({
+    where: { customerId, kind: "MARKETING" },
+    orderBy: [{ at: "desc" }, { id: "desc" }],
+    select: { granted: true },
+  });
+  return latest?.granted ?? false;
+}

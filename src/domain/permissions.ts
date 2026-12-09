@@ -19,7 +19,8 @@ export type Action =
   | "customer.tag"
   | "customer.export"
   | "guard.override"
-  | "message.resend";
+  | "message.resend"
+  | "pdpa.manage";
 
 const MATRIX: Record<Action, readonly Role[]> = {
   "checkin.confirm": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER"],
@@ -35,6 +36,7 @@ const MATRIX: Record<Action, readonly Role[]> = {
   "customer.export": ["OWNER", "MANAGER"],
   "guard.override": ["OWNER", "MANAGER"],
   "message.resend": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER"],
+  "pdpa.manage": ["OWNER"],
 };
 
 /** True if any of the given roles grants the action. */

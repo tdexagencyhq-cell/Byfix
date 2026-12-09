@@ -68,7 +68,7 @@ describe("nav", () => {
     const labels = navItemsFor(["SOCIAL_ADMIN"]).map((n) => n.label);
     expect(labels).toEqual(["Pelanggan", "Inbox"]);
     expect(navItemsFor(["OWNER"]).map((n) => n.label)).toEqual([
-      "Papan Tiket", "Kaunter", "Pelanggan", "Inbox", "Harga", "Staf",
+      "Papan Tiket", "Kaunter", "Pelanggan", "Inbox", "Harga", "Staf", "PDPA",
     ]);
   });
   it("first nav href", () => {

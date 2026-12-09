@@ -202,7 +202,7 @@ test("/api/jobs auth: fails closed and checks the bearer secret", async () => {
     expect((await post()).status).toBe(401);
     const ok = await post("Bearer s3cret");
     expect(ok.status).toBe(200);
-    expect(Object.keys(await ok.json()).sort()).toEqual(["draftsPurged", "partsLate", "photosPurged", "quoteReminders", "stuckMessages"]);
+    expect(Object.keys(await ok.json()).sort()).toEqual(["anonymised", "draftsPurged", "partsLate", "photosPurged", "quoteReminders", "stuckMessages"]);
   } finally {
     process.env.JOBS_SECRET = orig;
   }

@@ -74,17 +74,20 @@ model Staff {
 }
 
 model Customer {
-  id          String    @id @default(cuid())
-  phone       String    @unique
-  name        String
-  email       String?
-  address     String?
-  source      Source
-  sourceOther String?
-  tags        String[]
-  createdAt   DateTime  @default(now())
-  tickets     Ticket[]
-  consents    Consent[]
+  id           String        @id @default(cuid())
+  phone        String        @unique
+  name         String
+  email        String?
+  address      String?
+  source       Source
+  sourceOther  String?
+  tags         String[]
+  createdAt    DateTime      @default(now())
+  /// Set once personal data was removed after long inactivity (PDPA retention).
+  anonymisedAt DateTime?
+  tickets      Ticket[]
+  consents     Consent[]
+  dataRequests DataRequest[]
 }
 
 model CheckinDraft {
@@ -139,6 +142,34 @@ model AuditLog {
   at       DateTime @default(now())
 
   @@index([targetId])
+}
+
+enum DataRequestKind {
+  ACCESS
+  CORRECTION
+  WITHDRAW_MARKETING
+}
+
+model DataRequest {
+  id          String          @id @default(cuid())
+  customerId  String
+  customer    Customer        @relation(fields: [customerId], references: [id])
+  kind        DataRequestKind
+  receivedAt  DateTime
+  completedAt DateTime?
+  staffId     String
+
+  @@index([customerId])
+}
+
+model Incident {
+  id                     String    @id @default(cuid())
+  discoveredAt           DateTime
+  description            String
+  affectedCount          Int
+  significantHarm        Boolean   @default(false)
+  commissionerNotifiedAt DateTime?
+  subjectsNotifiedAt     DateTime?
 }
 
 model PriceItem {

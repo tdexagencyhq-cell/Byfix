@@ -9,6 +9,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Inbox", href: "/inbox", action: "inbox.use" },
   { label: "Harga", href: "/harga", action: "price.edit" },
   { label: "Staf", href: "/staf", action: "staff.manage" },
+  { label: "PDPA", href: "/pdpa", action: "pdpa.manage" },
 ];
 
 export function navItemsFor(roles: Role[]): NavItem[] {

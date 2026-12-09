@@ -3,6 +3,7 @@ import { requireStaff } from "@/server/session";
 import { draftView } from "@/server/checkin";
 import { lookupPrices } from "@/server/price-list";
 import { prisma } from "@/server/db";
+import { audit } from "@/server/audit";
 import { canSeeCost, marginSen } from "@/domain/price";
 import { ConfirmForm, type PriceOption } from "./ConfirmForm";
 
@@ -13,6 +14,9 @@ export default async function Page({ params }: { params: Promise<{ draftId: stri
   const { draftId } = await params;
   const view = await draftView(draftId).catch(() => null);
   if (!view) notFound();
+
+  // PDPA: showing an existing customer's profile/history to counter staff is a profile view.
+  if (view.existingCustomer) await audit(staff.id, "customer.view", view.existingCustomer.id);
 
   const seeCost = canSeeCost(staff.roles);
   const items = await lookupPrices(view.brand, view.model);
