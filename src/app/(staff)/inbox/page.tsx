@@ -5,7 +5,7 @@ import { UserError } from "@/server/errors";
 import { AutoRefresh } from "./AutoRefresh";
 import { ConversationList, parseFilter } from "./ConversationList";
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ f?: string; phone?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ f?: string; filter?: string; phone?: string }> }) {
   const staff = await requireStaff("inbox.use");
   const sp = await searchParams;
   if (sp.phone) {
@@ -21,7 +21,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
     <main className="max-w-2xl">
       <AutoRefresh />
       <h1 className="mb-4 text-2xl font-semibold">Inbox WhatsApp</h1>
-      <ConversationList staffId={staff.id} filter={parseFilter(sp.f)} />
+      <ConversationList staffId={staff.id} filter={parseFilter(sp.filter ?? sp.f)} />
     </main>
   );
 }

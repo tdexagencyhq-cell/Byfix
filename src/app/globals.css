@@ -22,12 +22,11 @@
   --color-byfix-muted: var(--byfix-muted);
   --color-byfix-success: var(--byfix-success);
   --color-byfix-warning: var(--byfix-warning);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
 }
 
 body {
   background: var(--byfix-black);
   color: var(--byfix-white);
-  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
 }

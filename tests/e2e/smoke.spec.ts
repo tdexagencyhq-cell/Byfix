@@ -1,8 +1,9 @@
 import { test, expect } from "@playwright/test";
 
-test("halaman utama guna tema gelap Byfix", async ({ page }) => {
+test("halaman log masuk guna tema gelap Byfix; / tanpa sesi ke /login", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText("BYFIX").first()).toBeVisible();
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByText("BYFIX")).toHaveCount(1);
   await expect(page.locator("html")).toHaveAttribute("lang", "ms");
 
   const bodyBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);

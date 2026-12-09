@@ -3,32 +3,20 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/Badge";
 import { Drawer } from "@/components/ui/Drawer";
-import { BOARD_COLUMNS } from "@/domain/board";
+import { BOARD_COLUMNS, BOARD_FILTER_LABELS, matchesBoardFilter, type BoardFilter } from "@/domain/board";
 import { STATUS_LABEL } from "@/domain/status";
 import type { BoardCard } from "@/server/board";
 import { TicketDrawer } from "./TicketDrawer";
 
-type Filter = "SEMUA" | "SAYA" | "LEWAT" | "BERCAKAP";
-const FILTERS: [Filter, string][] = [
-  ["SEMUA", "Semua"],
-  ["SAYA", "Tiket saya"],
-  ["LEWAT", "Lewat"],
-  ["BERCAKAP", "Nak bercakap"],
-];
 
 const dateFmt = new Intl.DateTimeFormat("ms-MY", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kuala_Lumpur" });
 
-export function BoardClient({ cards, staffId }: { cards: BoardCard[]; staffId: string }) {
+export function BoardClient({ cards, staffId, initialFilter = "semua" }: { cards: BoardCard[]; staffId: string; initialFilter?: BoardFilter }) {
   const router = useRouter();
-  const [filter, setFilter] = useState<Filter>("SEMUA");
+  const [filter, setFilter] = useState<BoardFilter>(initialFilter);
   const [openId, setOpenId] = useState<string | null>(null);
 
-  const shown = cards.filter((c) => {
-    if (filter === "SAYA") return c.techId === staffId;
-    if (filter === "LEWAT") return c.flags.late;
-    if (filter === "BERCAKAP") return c.flags.wantsCall;
-    return true;
-  });
+  const shown = cards.filter((c) => matchesBoardFilter(c, filter, staffId));
   const wantCallCount = cards.filter((c) => c.flags.wantsCall).length;
 
   return (
@@ -39,7 +27,7 @@ export function BoardClient({ cards, staffId }: { cards: BoardCard[]; staffId: s
         </p>
       )}
       <div role="group" aria-label="Tapis tiket" className="mb-4 flex flex-wrap gap-2">
-        {FILTERS.map(([key, label]) => (
+        {BOARD_FILTER_LABELS.map(([key, label]) => (
           <button
             key={key}
             type="button"

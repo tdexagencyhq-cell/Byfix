@@ -3,6 +3,7 @@ import { can, type Action, type Role } from "@/domain/permissions";
 export type NavItem = { label: string; href: string; action: Action };
 
 export const NAV_ITEMS: readonly NavItem[] = [
+  { label: "Hari ini", href: "/", action: "customer.view" },
   { label: "Papan Tiket", href: "/papan", action: "ticket.view" },
   { label: "Kaunter", href: "/kaunter", action: "checkin.confirm" },
   { label: "Pelanggan", href: "/pelanggan", action: "customer.view" },
@@ -19,7 +20,7 @@ export function navItemsFor(roles: Role[]): NavItem[] {
 export function firstNavHref(roles: Role[]): string {
   // Counter staff land on check-in even though they may also view the board.
   if (!can(roles, "ticket.status") && can(roles, "checkin.confirm")) return "/kaunter";
-  return navItemsFor(roles)[0]?.href ?? "/login";
+  return navItemsFor(roles).find((n) => n.href !== "/")?.href ?? "/login";
 }
 
 export const ROLE_LABELS: Record<Role, string> = {

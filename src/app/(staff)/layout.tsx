@@ -6,6 +6,7 @@ import { can } from "@/domain/permissions";
 import { totalUnread } from "@/server/inbox";
 import { NavBadge } from "./inbox/NavBadge";
 import { navItemsFor, ROLE_LABELS } from "@/lib/nav";
+import { BrandHeader } from "@/components/BrandShell";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { logoutAction } from "@/app/login/actions";
 
@@ -13,7 +14,8 @@ export default async function StaffLayout({ children }: { children: React.ReactN
   const staff = await requireStaff();
   const unread = can(staff.roles, "inbox.use") ? await totalUnread() : 0;
   return (
-    <div className="-m-6">
+    <div>
+      <BrandHeader />
       <div className="flex flex-wrap items-center gap-4 border-b border-byfix-border bg-byfix-card px-6 py-3">
         <nav aria-label="Menu utama" className="flex flex-1 flex-wrap gap-2">
           {navItemsFor(staff.roles).map((n) => (

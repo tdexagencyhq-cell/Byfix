@@ -45,3 +45,43 @@ export function ticketFlags(t: FlagInput, now: Date): Flags {
   const quoteStale = t.oldestOpenQuoteAt !== null && now.getTime() - t.oldestOpenQuoteAt.getTime() >= DAY_MS;
   return { etaLate, partsLate, quoteStale, wantsCall: t.wantsCall, late: etaLate || partsLate || quoteStale };
 }
+
+/** Start (epoch ms) of the Asia/Kuala_Lumpur calendar day containing `d`. */
+export function startOfKlDay(d: Date): number {
+  return endOfKlDay(d) - DAY_MS;
+}
+
+export type BoardFilter = "semua" | "saya" | "siap" | "kelulusan" | "part" | "eta" | "lewat" | "nakbercakap";
+
+export const BOARD_FILTER_LABELS: [BoardFilter, string][] = [
+  ["semua", "Semua"],
+  ["saya", "Tiket saya"],
+  ["siap", "Siap diambil"],
+  ["kelulusan", "Tunggu kelulusan"],
+  ["part", "Part lewat"],
+  ["eta", "Lepas anggaran siap"],
+  ["lewat", "Lewat"],
+  ["nakbercakap", "Nak bercakap"],
+];
+
+export function parseBoardFilter(v: string | undefined): BoardFilter {
+  return BOARD_FILTER_LABELS.some(([k]) => k === v) ? (v as BoardFilter) : "semua";
+}
+
+/** Single source of truth for which cards a board filter shows; the dashboard counts use it too. */
+export function matchesBoardFilter(
+  c: { status: TicketStatus; techId: string | null; flags: Flags },
+  filter: BoardFilter,
+  staffId: string,
+): boolean {
+  switch (filter) {
+    case "saya": return c.techId === staffId;
+    case "siap": return c.status === "SIAP_DIAMBIL";
+    case "kelulusan": return c.flags.quoteStale;
+    case "part": return c.flags.partsLate;
+    case "eta": return c.flags.etaLate;
+    case "lewat": return c.flags.late;
+    case "nakbercakap": return c.flags.wantsCall;
+    default: return true;
+  }
+}
