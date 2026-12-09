@@ -8,10 +8,13 @@ export interface QuoteState {
   wantsCall?: boolean;
 }
 
-/** True when the extra cost exceeds the auto-approve limit (no limit = always ask). */
-export function quoteNeedsCustomer(extraSen: number, autoApproveLimitSen: number | null): boolean {
+/**
+ * True when the extra cost needs the customer's decision (no limit = always ask).
+ * The limit is cumulative: extras already approved on the ticket (auto or by the customer) count toward it.
+ */
+export function quoteNeedsCustomer(extraSen: number, autoApproveLimitSen: number | null, alreadyApprovedSen = 0): boolean {
   if (autoApproveLimitSen === null) return true;
-  return extraSen > autoApproveLimitSen;
+  return alreadyApprovedSen + extraSen > autoApproveLimitSen;
 }
 
 export interface DecisionInput {

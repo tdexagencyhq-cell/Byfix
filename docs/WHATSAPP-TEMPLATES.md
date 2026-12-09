@@ -9,6 +9,7 @@ Semua templat berkategori **Utility**, kecuali `byfix_kod` yang berkategori **Au
 | `byfix_diterima` | Utility | ms | Tiket dicipta (DITERIMA) |
 | `byfix_kelulusan` | Utility | ms | Sebut harga baharu dihantar |
 | `byfix_kelulusan_ingat` | Utility | ms | Sebut harga belum dijawab 24 jam |
+| `byfix_tambahan_auto` | Utility | ms | Kerosakan tambahan diluluskan automatik (dalam had pelanggan) |
 | `byfix_tunggu_part` | Utility | ms | Status Tunggu part |
 | `byfix_part_lewat` | Utility | ms | Tarikh anggaran part sudah lepas |
 | `byfix_siap` | Utility | ms | Siap diambil |
@@ -66,6 +67,24 @@ Peringatan: tiket {{1}} masih menunggu keputusan anda. Repair tidak diteruskan s
 Contoh:
 
 > Peringatan: tiket R-2612-0003 masih menunggu keputusan anda. Repair tidak diteruskan sehingga anda bersetuju. Sila jawab di https://byfix.example/q/Xy9... Sebarang pertanyaan, balas mesej ini.
+
+## byfix_tambahan_auto
+
+Kategori: Utility. Bahasa: ms.
+
+Parameter: 1 `no_tiket`, 2 `perkara`, 3 `harga`, 4 `jumlah_baru`, 5 `link_status`
+
+Dihantar setiap kali kerosakan tambahan diluluskan secara automatik kerana jumlah semua tambahan pada tiket masih dalam had "tanpa dihubungi" yang pelanggan benarkan semasa check-in. Pelanggan tidak perlu menjawab.
+
+Badan:
+
+```
+Makluman tiket {{1}}: technician kami menjumpai kerosakan tambahan ({{2}}) dengan caj {{3}}. Ia diluluskan secara automatik kerana masih dalam had yang anda benarkan. Jumlah baharu: {{4}}. Butiran: {{5}} Sebarang pertanyaan, balas mesej ini.
+```
+
+Contoh:
+
+> Makluman tiket R-2612-0003: technician kami menjumpai kerosakan tambahan (Bateri kembung) dengan caj RM 30.00. Ia diluluskan secara automatik kerana masih dalam had yang anda benarkan. Jumlah baharu: RM 280.00. Butiran: https://byfix.example/t/AbC123... Sebarang pertanyaan, balas mesej ini.
 
 ## byfix_tunggu_part
 

@@ -148,6 +148,17 @@ test("quote sent: each recipient gets a link signed for their own phone, once", 
   }
 });
 
+test("auto-approved extra informs primary and alternate with byfix_tambahan_auto", async () => {
+  const t = await mk({ altPhone: "013-999 8888", autoApproveLimitSen: 5000 });
+  await changeStatus(t.id, "DIAGNOSIS", techId, t.version);
+  fake.reset();
+  const q = await createQuote(t.id, techId, { items: [{ label: "Bateri\nkembung", priceSen: 3000 }], mediaKeys: [] });
+  expect(q.autoApproved).toBe(true);
+  expect(fake.calls.map((c) => c.name)).toEqual(["byfix_tambahan_auto", "byfix_tambahan_auto"]);
+  expect(fake.calls.map((c) => c.to).sort()).toEqual(["60123456789", "60139998888"]);
+  expect(fake.calls[0].params).toEqual([t.number, "Bateri kembung", "RM 30.00", "RM 280.00", `https://byfix.test/t/${t.statusToken}`]);
+});
+
 test("quote reminder sends once and marks remindedAt", async () => {
   const t = await mk({ autoApproveLimitSen: 1000 });
   await changeStatus(t.id, "DIAGNOSIS", techId, t.version);

@@ -3,7 +3,7 @@ import { prisma } from "./db";
 import { UserError } from "./errors";
 import { getWhatsAppClient } from "./whatsapp/client";
 import { buildParams, type TemplateName } from "./whatsapp/templates";
-import { quotePath, ticketCharge } from "./quotes";
+import { approvedExtrasSen, quotePath, ticketCharge } from "./quotes";
 import { recipients, shouldNotify, type NotifyEvent } from "@/domain/notify-policy";
 import { formatRM } from "@/domain/money";
 import { maskPhone } from "@/domain/phone";
@@ -34,6 +34,11 @@ export function latestPendingQuote(ticketId: string): Promise<Quote | null> {
     where: { ticketId, decision: null, autoApproved: false },
     orderBy: { sentAt: "desc" },
   });
+}
+
+/** Meta rejects params with newlines/tabs or long runs of spaces. */
+function oneLine(s: string): string {
+  return s.replace(/\s+/g, " ").trim().slice(0, 200) || "-";
 }
 
 type Plan = { template: TemplateName; params: (phone: string) => string[] };
@@ -87,6 +92,16 @@ async function plan(ticketId: string, e: NotifyEvent): Promise<Plan | null> {
       if (!q) return null;
       const link = kelulusan(q);
       return { template: "byfix_kelulusan_ingat", params: (p) => buildParams("byfix_kelulusan_ingat", { no_tiket: t.number, link_kelulusan: link(p) }) };
+    }
+    case "QUOTE_AUTO_APPROVED": {
+      const q = await prisma.quote.findFirst({ where: { id: e.quoteId, ticketId, autoApproved: true } });
+      if (!q) return null;
+      const perkara = oneLine((q.items as { label: string }[]).map((i) => i.label).join(", "));
+      const jumlah = formatRM((t.agreedSen ?? 0) + (await approvedExtrasSen(ticketId)));
+      return {
+        template: "byfix_tambahan_auto",
+        params: () => buildParams("byfix_tambahan_auto", { no_tiket: t.number, perkara, harga: formatRM(q.extraSen), jumlah_baru: jumlah, link_status: linkStatus }),
+      };
     }
     case "PARTS_LATE":
       return { template: "byfix_part_lewat", params: () => buildParams("byfix_part_lewat", { no_tiket: t.number, link_status: linkStatus }) };

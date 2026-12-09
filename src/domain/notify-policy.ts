@@ -5,7 +5,9 @@ export type NotifyEvent =
   | { kind: "STATUS"; to: TicketStatus }
   | { kind: "PARTS_LATE" }
   | { kind: "QUOTE_SENT" }
-  | { kind: "QUOTE_REMINDER" };
+  | { kind: "QUOTE_REMINDER" }
+  /** An extra within the customer's limit was auto-approved: the customer is informed, not asked. */
+  | { kind: "QUOTE_AUTO_APPROVED"; quoteId: string };
 
 const NOTIFY_STATUSES: readonly TicketStatus[] = [
   "DITERIMA",
@@ -25,6 +27,7 @@ export function shouldNotify(e: NotifyEvent): boolean {
     case "PARTS_LATE":
     case "QUOTE_SENT":
     case "QUOTE_REMINDER":
+    case "QUOTE_AUTO_APPROVED":
       return true;
   }
 }

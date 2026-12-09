@@ -3,6 +3,7 @@ export const TEMPLATES = {
   byfix_diterima: ["nama", "no_tiket", "model", "anggaran_siap", "link_status"],
   byfix_kelulusan: ["no_tiket", "model", "harga_baru", "link_kelulusan"],
   byfix_kelulusan_ingat: ["no_tiket", "link_kelulusan"],
+  byfix_tambahan_auto: ["no_tiket", "perkara", "harga", "jumlah_baru", "link_status"],
   byfix_tunggu_part: ["no_tiket", "tarikh_anggaran", "link_status"],
   byfix_part_lewat: ["no_tiket", "link_status"],
   byfix_siap: ["no_tiket", "model", "baki", "link_status"],

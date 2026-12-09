@@ -30,6 +30,7 @@ test("parts late and quote events notify", () => {
   expect(shouldNotify({ kind: "PARTS_LATE" })).toBe(true);
   expect(shouldNotify({ kind: "QUOTE_SENT" })).toBe(true);
   expect(shouldNotify({ kind: "QUOTE_REMINDER" })).toBe(true);
+  expect(shouldNotify({ kind: "QUOTE_AUTO_APPROVED", quoteId: "q1" })).toBe(true);
 });
 
 test("recipients dedupe", () => {

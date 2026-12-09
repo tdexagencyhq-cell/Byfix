@@ -123,7 +123,6 @@ export async function createQuote(
   const itemsTotal = items.reduce((a, i) => a + i.priceSen, 0);
   // With grade options the chosen option's price replaces the item total; ask on the dearest option.
   const extraSen = options.length ? Math.max(...options.map((o) => o.priceSen)) : itemsTotal;
-  const needsCustomer = options.length > 0 || quoteNeedsCustomer(extraSen, ticket.autoApproveLimitSen);
   const now = new Date();
 
   const data: Prisma.QuoteUncheckedCreateInput = {
@@ -134,27 +133,41 @@ export async function createQuote(
     mediaKeys: input.mediaKeys,
     baseSen: ticket.agreedSen,
     gradeOptions: options.length ? (options as unknown as Prisma.InputJsonValue) : undefined,
-    autoApproved: !needsCustomer,
-    decidedAt: needsCustomer ? undefined : now,
-    decidedBy: needsCustomer ? undefined : "auto",
   };
 
-  if (!needsCustomer) return prisma.quote.create({ data });
-
-  if (!nextStatuses(ticket.status).includes("MENUNGGU_KELULUSAN")) throw new UserError("Perubahan status tidak dibenarkan");
-  const quote = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
+    // Row lock: concurrent extras on one ticket are counted against the limit one at a time.
+    await tx.$queryRaw`SELECT id FROM "Ticket" WHERE id = ${ticketId} FOR UPDATE`;
+    const cur = await tx.ticket.findUniqueOrThrow({ where: { id: ticketId } });
+    if (cur.version !== ticket.version) throw new UserError("Tiket telah dikemas kini, muat semula");
+    const agg = await tx.quote.aggregate({
+      where: { ticketId, OR: [{ autoApproved: true }, { decision: "SETUJU" }] },
+      _sum: { extraSen: true },
+    });
+    const already = agg._sum.extraSen ?? 0;
+    const needsCustomer = options.length > 0 || quoteNeedsCustomer(extraSen, cur.autoApproveLimitSen, already);
+    if (!needsCustomer) {
+      const q = await tx.quote.create({ data: { ...data, autoApproved: true, decidedAt: now, decidedBy: "auto" } });
+      return { q, needsCustomer };
+    }
+    if (!nextStatuses(cur.status).includes("MENUNGGU_KELULUSAN")) throw new UserError("Perubahan status tidak dibenarkan");
     const q = await tx.quote.create({ data });
     const { count } = await tx.ticket.updateMany({
-      where: { id: ticketId, version: ticket.version },
+      where: { id: ticketId, version: cur.version },
       data: { status: "MENUNGGU_KELULUSAN", version: { increment: 1 }, extraRefused: false },
     });
     if (count !== 1) throw new UserError("Tiket telah dikemas kini, muat semula");
-    await tx.statusEvent.create({ data: { ticketId, from: ticket.status, to: "MENUNGGU_KELULUSAN", staffId } });
-    return q;
+    await tx.statusEvent.create({ data: { ticketId, from: cur.status, to: "MENUNGGU_KELULUSAN", staffId } });
+    return { q, needsCustomer };
   });
+  if (!result.needsCustomer) {
+    // Within the customer's limit: not asked, but always told (spec 7.4.2).
+    await emit(ticketId, { kind: "QUOTE_AUTO_APPROVED", quoteId: result.q.id });
+    return result.q;
+  }
   await emit(ticketId, { kind: "STATUS", to: "MENUNGGU_KELULUSAN" });
   await emit(ticketId, { kind: "QUOTE_SENT" });
-  return quote;
+  return result.q;
 }
 
 export async function addNote(ticketId: string, staffId: string, body: string) {

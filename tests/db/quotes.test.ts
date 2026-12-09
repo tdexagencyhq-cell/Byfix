@@ -46,6 +46,40 @@ test("auto-approved under customer limit", async () => {
   expect((await getTicket(t.id)).status).toBe("DIAGNOSIS");
 });
 
+test("auto-approve limit is cumulative: a second extra that takes the total over the limit asks the customer", async () => {
+  const t = await ticketWith({ autoApproveLimitSen: 5000 });
+  const seen: string[] = [];
+  setTicketEventHandler((_id, e) => void seen.push(e.kind));
+  const a = await createQuote(t.id, techId, { items: [{ label: "Bateri", priceSen: 3000 }], mediaKeys: [] });
+  const b = await createQuote(t.id, techId, { items: [{ label: "Butang", priceSen: 2000 }], mediaKeys: [] });
+  expect([a.autoApproved, b.autoApproved]).toEqual([true, true]); // 3000 + 2000 = limit
+  const c = await createQuote(t.id, techId, { items: [{ label: "Kamera", priceSen: 1000 }], mediaKeys: [] });
+  expect(c.autoApproved).toBe(false);
+  expect((await getTicket(t.id)).status).toBe("MENUNGGU_KELULUSAN");
+  expect(seen).toEqual(["QUOTE_AUTO_APPROVED", "QUOTE_AUTO_APPROVED", "STATUS", "QUOTE_SENT"]);
+});
+
+test("customer-approved extras also count toward the auto-approve limit", async () => {
+  const t = await ticketWith({ autoApproveLimitSen: 10000 });
+  const big = await createQuote(t.id, techId, { items: [{ label: "Skrin", priceSen: 12000 }], mediaKeys: [] });
+  await decideQuote(big.token, "SETUJU", "60123456789");
+  const cur = await getTicket(t.id);
+  expect(cur.status).toBe("SEDANG_BAIKI");
+  const small = await createQuote(t.id, techId, { items: [{ label: "Skru", priceSen: 500 }], mediaKeys: [] });
+  expect(small.autoApproved).toBe(false);
+});
+
+test("concurrent small extras cannot both slip under the limit", async () => {
+  const t = await ticketWith({ autoApproveLimitSen: 5000 });
+  const rs = await Promise.allSettled([
+    createQuote(t.id, techId, { items: [{ label: "A", priceSen: 4000 }], mediaKeys: [] }),
+    createQuote(t.id, techId, { items: [{ label: "B", priceSen: 4000 }], mediaKeys: [] }),
+  ]);
+  const auto = await prisma.quote.count({ where: { ticketId: t.id, autoApproved: true } });
+  expect(auto).toBe(1);
+  expect(rs.some((r) => r.status === "fulfilled")).toBe(true);
+});
+
 test("over limit sends quote, moves to MENUNGGU_KELULUSAN and emits QUOTE_SENT", async () => {
   const seen: string[] = [];
   const t = await ticketWith({ autoApproveLimitSen: 5000 });

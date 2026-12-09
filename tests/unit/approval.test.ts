@@ -10,6 +10,13 @@ test("auto-approve under limit", () => {
   expect(quoteNeedsCustomer(1, null)).toBe(true);
 });
 
+test("auto-approve limit is cumulative across extras on the ticket", () => {
+  expect(quoteNeedsCustomer(5000, 5000, 0)).toBe(false);
+  expect(quoteNeedsCustomer(5000, 5000, 5000)).toBe(true);
+  expect(quoteNeedsCustomer(2000, 5000, 3000)).toBe(false);
+  expect(quoteNeedsCustomer(2001, 5000, 3000)).toBe(true);
+});
+
 test("first decision wins", () => {
   const a = applyDecision({ ...fresh }, { decision: "SETUJU", byPhone: "60111", at: new Date(1) });
   expect(a.changed).toBe(true);
