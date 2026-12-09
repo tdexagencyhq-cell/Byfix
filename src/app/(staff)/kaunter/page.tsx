@@ -14,7 +14,10 @@ export default async function Page() {
   return (
     <main className="space-y-4">
       <AutoRefresh />
-      <h1 className="text-2xl font-semibold">Kaunter</h1>
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold">Kaunter</h1>
+        <Link href="/kaunter/giliran" className="rounded-lg border border-byfix-border px-4 py-2 hover:bg-byfix-raised">Giliran</Link>
+      </div>
       <p className="text-sm text-byfix-muted">Pendaftaran pelanggan menunggu pengesahan (dikemas kini setiap 10 saat).</p>
       {drafts.length === 0 ? (
         <Card>Tiada pendaftaran menunggu.</Card>

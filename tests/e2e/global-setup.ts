@@ -11,7 +11,7 @@ export default async function globalSetup() {
   try {
     await prisma.$executeRawUnsafe('TRUNCATE TABLE "Staff" CASCADE');
     await prisma.$executeRawUnsafe('TRUNCATE TABLE "PriceItem"');
-    for (const t of ["Customer", "CheckinDraft", "TicketCounter", "OtpCode", "AuditLog"]) {
+    for (const t of ["Customer", "CheckinDraft", "TicketCounter", "QueueEntry", "QueueCounter", "OtpCode", "AuditLog"]) {
       await prisma.$executeRawUnsafe(`TRUNCATE TABLE "${t}" CASCADE`);
     }
     await prisma.staff.create({

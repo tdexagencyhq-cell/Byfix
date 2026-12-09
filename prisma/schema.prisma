@@ -242,6 +242,7 @@ model Ticket {
   passwordAccess PasswordAccess[]
   messages       OutboundMessage[]
   overrides      Override[]
+  queueEntries   QueueEntry[]
 
   @@index([customerId])
   @@index([imei])
@@ -373,4 +374,34 @@ model Override {
   usedAt   DateTime?
 
   @@index([ticketId])
+}
+
+enum QueueStatus {
+  MENUNGGU
+  DILAYAN
+  SELESAI
+}
+
+/// Per-day (Asia/Kuala_Lumpur calendar date, YYYY-MM-DD) counter; incremented atomically.
+model QueueCounter {
+  day  String @id
+  last Int
+}
+
+model QueueEntry {
+  id        String      @id @default(cuid())
+  day       String
+  seq       Int
+  number    String
+  /// Plain reference (no FK): drafts are scrubbed and purged independently.
+  draftId   String?
+  ticketId  String?
+  ticket    Ticket?     @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  status    QueueStatus @default(MENUNGGU)
+  calledAt  DateTime?
+  createdAt DateTime    @default(now())
+
+  @@unique([day, seq])
+  @@index([day, status])
+  @@index([draftId])
 }

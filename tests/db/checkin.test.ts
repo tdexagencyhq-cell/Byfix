@@ -113,6 +113,10 @@ test("after confirm the draft keeps no personal data or sealed secret", async ()
   expect(json).not.toContain("secretSealed");
   expect(json).not.toContain("Ali Bin Abu");
   expect(row.payload).toEqual({ queueNo: "A001", ticketId: r.ticketId });
+  const q = await prisma.queueEntry.findFirstOrThrow({ where: { draftId } });
+  expect(q).toMatchObject({ number: "A001", ticketId: r.ticketId });
+  await prisma.checkinDraft.delete({ where: { id: draftId } }); // purge must not be blocked
+  expect(await prisma.queueEntry.count({ where: { draftId } })).toBe(1);
 });
 
 test("stale unconsumed drafts are purged with their signature, fresh ones stay", async () => {

@@ -7,8 +7,9 @@ import { createTicket } from "./tickets";
 import { isReturningCustomer } from "./customers";
 import { recordConsent } from "./consent";
 import { audit } from "./audit";
+import { issueQueueNumber, linkQueueTicket } from "./queue";
 import { NOTICE_VERSION } from "@/content/notis-privasi";
-import { CheckinError, CHECKLIST_ITEMS, DEPOSIT_METHODS, WARRANTY_OPTIONS, klDayStart, parseDraftForm, queueNumber, type ParsedDraft, type RawDraftForm } from "@/domain/checkin";
+import { CheckinError, CHECKLIST_ITEMS, DEPOSIT_METHODS, WARRANTY_OPTIONS, parseDraftForm, type ParsedDraft, type RawDraftForm } from "@/domain/checkin";
 import { normalizePhone } from "@/domain/phone";
 import { diagnosisFeeSen } from "@/domain/fees";
 import { openSecret, sealSecret, type DeviceSecret } from "@/domain/password-vault";
@@ -74,12 +75,10 @@ export async function submitDraft(
   const signatureKey = `signature/${yyyy}/${mm}/${randomUUID()}.png`;
   await storage.put(signatureKey, png, "image/png");
 
-  const countToday = await prisma.checkinDraft.count({ where: { createdAt: { gte: klDayStart(now) } } });
-  const queueNo = queueNumber(countToday);
   const verified = existing && isVerified(parsed.value.phone, input.otpToken, now);
-  const payload: DraftPayload = {
+  const payload: Omit<DraftPayload, "queueNo"> & { queueNo: string } = {
     ...parsed.value,
-    queueNo,
+    queueNo: "",
     signatureKey,
     secretSealed,
     consentMarketing: !!input.form.consentMarketing,
@@ -88,8 +87,18 @@ export async function submitDraft(
     termsAcceptedAt: now.toISOString(),
     verifiedCustomerId: verified && existing ? existing.id : undefined,
   };
-  const draft = await prisma.checkinDraft.create({
-    data: { token: randomBytes(24).toString("base64url"), payload: payload as unknown as Prisma.InputJsonValue, createdAt: now },
+  // Draft and queue entry are created together so a failure leaves no orphaned queue number.
+  const { draft, queueNo } = await prisma.$transaction(async (tx) => {
+    const entry = await issueQueueNumber(now, { tx });
+    const draft = await tx.checkinDraft.create({
+      data: {
+        token: randomBytes(24).toString("base64url"),
+        payload: { ...payload, queueNo: entry.number } as unknown as Prisma.InputJsonValue,
+        createdAt: now,
+      },
+    });
+    await tx.queueEntry.update({ where: { id: entry.id }, data: { draftId: draft.id } });
+    return { draft, queueNo: entry.number };
   });
   return { draftId: draft.id, queueNo };
 }
@@ -280,6 +289,11 @@ export async function confirmCheckin(draftId: string, input: ConfirmInput, staff
     if (existing && !linked) await audit(staffId, "LINK_CUSTOMER_IN_PERSON", draftId);
   } catch (e) {
     console.error("audit failed", ticket.id, e);
+  }
+  try {
+    await linkQueueTicket(draftId, ticket.id);
+  } catch (e) {
+    console.error("queue link failed", ticket.id, e);
   }
   try {
     // Data minimisation: drop personal data and the sealed secret from the consumed draft.
