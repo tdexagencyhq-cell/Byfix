@@ -38,10 +38,10 @@ export async function createIncidentAction(form: FormData): Promise<void> {
 export async function updateIncidentAction(form: FormData): Promise<void> {
   const staff = await requireStaff("pdpa.manage");
   const id = String(form.get("id") ?? "");
-  const now = new Date();
   const patch: Parameters<typeof updateIncident>[2] = { significantHarm: form.get("significantHarm") === "on" };
-  if (form.get("markCommissioner") === "1") patch.commissionerNotifiedAt = now;
-  if (form.get("markSubjects") === "1") patch.subjectsNotifiedAt = now;
+  const at = parseKl(form.get("notifiedAt")) ?? new Date();
+  if (form.get("markCommissioner") === "1") patch.commissionerNotifiedAt = at;
+  if (form.get("markSubjects") === "1") patch.subjectsNotifiedAt = at;
   try { await updateIncident(staff.id, id, patch); } catch (e) { fail(e); }
   revalidatePath("/pdpa");
 }

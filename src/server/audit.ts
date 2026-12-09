@@ -14,7 +14,6 @@ export type KnownAuditAction =
   | "PASSWORD_REVEAL"
   | "LINK_CUSTOMER_IN_PERSON"
   | "PAYMENT_RECORDED"
-  | "CUSTOMER_VIEW"
   | "photos.purge"
   | "pdpa.incident"
   | "pdpa.request";

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getStaff } from "@/server/session";
+import { getStaffForPledge } from "@/server/session";
 import { can } from "@/domain/permissions";
 import { exportCustomerData } from "@/server/pdpa";
 import { UserError } from "@/server/errors";
@@ -9,8 +9,9 @@ export const dynamic = "force-dynamic";
 
 /** GET ?format=json|pdf. customer.export (OWNER, MANAGER) only; every download is audited inside exportCustomerData. */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const staff = await getStaff();
+  const staff = await getStaffForPledge();
   if (!staff) return NextResponse.json({ error: "Sila log masuk" }, { status: 401 });
+  if (!staff.privacyPledgedAt) return NextResponse.json({ error: "Sila terima ikrar kerahsiaan dahulu" }, { status: 403 });
   if (!can(staff.roles, "customer.export")) return NextResponse.json({ error: "Tiada akses" }, { status: 403 });
   const { id } = await params;
   try {

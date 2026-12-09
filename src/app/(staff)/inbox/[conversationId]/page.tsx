@@ -32,7 +32,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     activeTicketsForPhone(conv.phone),
     conv.assignedStaffId ? prisma.staff.findUnique({ where: { id: conv.assignedStaffId }, select: { name: true } }) : null,
   ]);
-  if (customer) await audit(staff.id, "CUSTOMER_VIEW", customer.id);
+  if (customer) await audit(staff.id, "customer.view", customer.id);
   const windowOpen = !!conv.lastInboundAt && Date.now() - conv.lastInboundAt.getTime() <= REPLY_WINDOW_MS;
 
   return (

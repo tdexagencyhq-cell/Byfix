@@ -4,7 +4,7 @@ import { prisma } from "@/server/db";
 import { createTicket, setTicketEventHandler } from "@/server/tickets";
 import { recordConsent, hasMarketingConsent } from "@/server/consent";
 import { handleInbound, STOP_REPLY_TEXT } from "@/server/inbox";
-import { anonymiseInactive, consentStats, createDataRequest, createIncident, exportCustomerData, incidentDeadlines, updateIncident } from "@/server/pdpa";
+import { anonymiseInactive, completeDataRequest, consentStats, createDataRequest, createIncident, exportCustomerData, incidentDeadlines, updateIncident } from "@/server/pdpa";
 import { runJobs } from "@/server/jobs";
 import { globalSearch, listCustomers } from "@/server/crm";
 import { FakeStorage } from "@/server/storage";
@@ -95,7 +95,7 @@ test("anonymise after 3 years inactive keeps amounts, clears PII, photos and inb
   await addPhotos(t.id, "BEFORE");
   await storage.put("BEFORE-0", Buffer.from("x"), "image/jpeg");
   await handleInbound(PHONE, "hai fon saya", new Date("2023-02-01T00:00:00Z"));
-  await prisma.checkinDraft.create({ data: { token: "d1", payload: { phone: PHONE, name: "Ali" } } });
+  await prisma.checkinDraft.create({ data: { token: "d1", payload: { phone: PHONE, name: "Ali" }, consumedAt: new Date("2023-02-01T00:00:00Z") } });
   expect(await anonymiseInactive(new Date("2026-01-15T00:00:00Z"), storage)).toBe(0); // inbound message 2023-02-01 is still inside 3 years
   expect(await anonymiseInactive(new Date("2026-02-02T00:00:00Z"), storage)).toBe(1);
   const cu = await prisma.customer.findUniqueOrThrow({ where: { id: custId } });
@@ -154,4 +154,85 @@ test("incidents, data requests and consent stats", async () => {
   expect(await consentStats()).toEqual({ granted: 0, notGranted: 1 });
   await recordConsent(custId, "MARKETING", true, "CHECKIN");
   expect(await consentStats()).toEqual({ granted: 1, notGranted: 0 });
+});
+
+test("an open check-in draft counts as activity and is kept", async () => {
+  await prisma.checkinDraft.create({ data: { token: "open1", payload: { phone: PHONE, name: "Ali" } } });
+  expect(await anonymiseInactive(new Date("2027-06-01T00:00:00Z"), storage)).toBe(0);
+  expect(await prisma.checkinDraft.count()).toBe(1);
+  expect((await prisma.customer.findUniqueOrThrow({ where: { id: custId } })).anonymisedAt).toBeNull();
+});
+
+test("a ticket created between selection and commit leaves the customer intact", async () => {
+  const old = await prisma.ticket.findFirstOrThrow({ where: { customerId: custId } });
+  await addPhotos(old.id, "BEFORE", 1);
+  let newTicketId = "";
+  const racing = {
+    delete: async () => {
+      const t = await createTicket({ ...validInput, imei: "490154203237518" }, counterId);
+      newTicketId = t.id;
+    },
+  } as unknown as FakeStorage;
+  expect(await anonymiseInactive(new Date("2027-06-01T00:00:00Z"), racing)).toBe(0);
+  const cu = await prisma.customer.findUniqueOrThrow({ where: { id: custId } });
+  expect([cu.anonymisedAt, cu.name, cu.phone]).toEqual([null, "Ali", PHONE]);
+  const nt = await prisma.ticket.findUniqueOrThrow({ where: { id: newTicketId }, include: { photos: true } });
+  expect(nt.secretSealed).not.toBeNull();
+  expect(nt.photos.length).toBe(3);
+});
+
+test("100+ ineligible old customers do not block an eligible one", async () => {
+  const old = new Date("2023-01-01T00:00:00Z");
+  const recent = new Date("2027-05-01T00:00:00Z");
+  const n = 110;
+  await prisma.customer.createMany({
+    data: Array.from({ length: n }, (_, i) => ({ id: `a-${String(i).padStart(3, "0")}`, phone: `6019000${String(i).padStart(4, "0")}`, name: `Lama ${i}`, source: "FB" as const, createdAt: old })),
+  });
+  await prisma.conversation.createMany({
+    data: Array.from({ length: n }, (_, i) => ({ id: `cv-${i}`, phone: `6019000${String(i).padStart(4, "0")}`, customerId: `a-${String(i).padStart(3, "0")}` })),
+  });
+  await prisma.inboxMessage.createMany({
+    data: Array.from({ length: n }, (_, i) => ({ conversationId: `cv-${i}`, direction: "IN" as const, body: "hi", at: recent })),
+  });
+  expect(await anonymiseInactive(new Date("2027-06-01T00:00:00Z"), storage)).toBe(1);
+  expect((await prisma.customer.findUniqueOrThrow({ where: { id: custId } })).anonymisedAt).not.toBeNull();
+  expect(await prisma.customer.count({ where: { anonymisedAt: null } })).toBe(n);
+});
+
+test("anonymising renames every linked conversation and spares other customers' outbound rows", async () => {
+  const other = await createTicket({ ...validInput, phone: "0111111111", name: "Budi", imei: "490154203237518", altPhone: PHONE } as typeof validInput, counterId);
+  await prisma.conversation.create({ data: { id: "oldconv", phone: "60130000000", customerId: custId } });
+  await handleInbound(PHONE, "hi", new Date("2023-02-01T00:00:00Z"));
+  await prisma.outboundMessage.create({ data: { ticketId: other.id, toPhone: PHONE, template: "t", params: ["x"], status: "SENT" } });
+  await prisma.ticket.update({ where: { id: other.id }, data: { createdAt: new Date("2027-05-01T00:00:00Z") } });
+  expect(await anonymiseInactive(new Date("2027-06-01T00:00:00Z"), storage)).toBe(1);
+  const convs = await prisma.conversation.findMany({ where: { customerId: custId } });
+  expect(convs.map((c) => c.phone).sort()).toEqual([`anon-${convs[0].id}`, `anon-${convs[1].id}`].sort());
+  const o = await prisma.outboundMessage.findFirstOrThrow({ where: { ticketId: other.id, template: "t" } });
+  expect(o.toPhone).toBe(PHONE);
+});
+
+test("completing a WITHDRAW_MARKETING request withdraws consent", async () => {
+  await recordConsent(custId, "MARKETING", true, "CHECKIN");
+  const r = await createDataRequest(ownerId, { customerId: custId, kind: "WITHDRAW_MARKETING", receivedAt: fri });
+  await completeDataRequest(ownerId, r.id, fri);
+  expect(await hasMarketingConsent(custId)).toBe(false);
+  const last = await prisma.consent.findFirstOrThrow({ orderBy: [{ at: "desc" }, { id: "desc" }] });
+  expect([last.granted, last.source]).toEqual([false, "STAFF"]);
+  await expect(completeDataRequest(ownerId, r.id, fri)).rejects.toThrow();
+  // ACCESS requests do not touch consent
+  await recordConsent(custId, "MARKETING", true, "STAFF");
+  const a = await createDataRequest(ownerId, { customerId: custId, kind: "ACCESS", receivedAt: fri });
+  await completeDataRequest(ownerId, a.id, fri);
+  expect(await hasMarketingConsent(custId)).toBe(true);
+});
+
+test("export covers all conversations and refuses anonymised customers", async () => {
+  await prisma.conversation.create({ data: { phone: "60130000000", customerId: custId, messages: { create: { direction: "IN", body: "mesej lama" } } } });
+  await handleInbound(PHONE, "mesej baru", mon);
+  const { json } = await exportCustomerData(custId, ownerId);
+  const bodies = (json as { messages: { body: string }[] }).messages.map((m) => m.body);
+  expect(bodies).toEqual(expect.arrayContaining(["mesej lama", "mesej baru"]));
+  await prisma.customer.update({ where: { id: custId }, data: { anonymisedAt: new Date() } });
+  await expect(exportCustomerData(custId, ownerId)).rejects.toThrow("Pelanggan tidak dijumpai");
 });

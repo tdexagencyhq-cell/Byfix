@@ -62,6 +62,7 @@ export default async function PdpaPage() {
                   <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="significantHarm" defaultChecked={i.significantHarm} /> Kemudaratan ketara</label>
                   {!i.commissionerNotifiedAt && <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="markCommissioner" value="1" /> Pesuruhjaya telah dimaklumkan</label>}
                   {i.commissionerNotifiedAt && !i.subjectsNotifiedAt && <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="markSubjects" value="1" /> Pelanggan telah dimaklumkan</label>}
+                  {(!i.commissionerNotifiedAt || !i.subjectsNotifiedAt) && <label className="flex items-center gap-2 text-sm">Masa dimaklumkan (jika bukan sekarang) <input type="datetime-local" name="notifiedAt" className="min-h-11 rounded-lg border border-byfix-border bg-byfix-raised px-2 text-byfix-white" /></label>}
                   <Button type="submit" variant="secondary">Kemas kini</Button>
                 </form>
               </li>
