@@ -3,8 +3,7 @@ import { requireStaff } from "@/server/session";
 import { confirmCheckin } from "@/server/checkin";
 import { parsePriceSen } from "@/domain/price";
 import { overrideGuard } from "@/server/overrides";
-import { draftWarnings } from "@/server/warnings";
-import { prisma } from "@/server/db";
+import { lookupDraftWarnings } from "@/server/warnings";
 import { UserError } from "@/server/errors";
 import type { Warning } from "@/domain/warnings";
 
@@ -71,11 +70,13 @@ export async function overrideBeforePhotosAction(reason: string): Promise<{ ok: 
   }
 }
 
-/** Recomputes warnings once the counter staff scans/types the IMEI. */
+/** Recomputes warnings once the counter staff scans/types the IMEI (validated, rate-limited, audited). */
 export async function draftWarningsAction(draftId: string, imei: string): Promise<Warning[]> {
-  await requireStaff("checkin.confirm");
-  const row = await prisma.checkinDraft.findUnique({ where: { id: String(draftId) } });
-  if (!row || row.consumedAt) return [];
-  const p = row.payload as unknown as { phone: string; wasWet: boolean | null };
-  return draftWarnings({ phone: p.phone, wasWet: p.wasWet ?? null }, String(imei).trim() || null);
+  const staff = await requireStaff("checkin.confirm");
+  try {
+    return await lookupDraftWarnings(staff.id, String(draftId), String(imei));
+  } catch (e) {
+    if (!(e instanceof UserError)) console.error("imei lookup failed", e);
+    return [];
+  }
 }

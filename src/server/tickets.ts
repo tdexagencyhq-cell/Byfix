@@ -86,6 +86,7 @@ export async function getTicket(id: string): Promise<Ticket> {
 export async function createTicket(input: CreateTicketInput, staffId: string): Promise<Ticket> {
   const beforeKeys = input.beforePhotoKeys.filter(Boolean);
   if (beforeKeys.length < 3 && !input.overrideId) throw new UserError("Ambil 3 gambar SEBELUM dahulu");
+  if (beforeKeys.length < 1) throw new UserError("Sekurang-kurangnya 1 gambar diperlukan");
   const altPhone = input.altPhone ? normalizePhone(input.altPhone) : null;
   if (input.altPhone && !altPhone) throw new UserError("Nombor telefon alternatif tidak sah");
   const secretSealed = input.secret ? sealSecret(input.secret, vaultKey()) : null;
@@ -135,7 +136,7 @@ export async function createTicket(input: CreateTicketInput, staffId: string): P
         warningsAck: buildAck(input.warningCodes, staffId, now),
       },
     });
-    if (beforeKeys.length < 3 && input.overrideId) await consumeOverride(tx, input.overrideId, "BEFORE_PHOTOS", t.id);
+    if (beforeKeys.length < 3 && input.overrideId) await consumeOverride(tx, input.overrideId, "BEFORE_PHOTOS", t.id, staffId);
     await tx.ticketPhoto.createMany({
       data: beforeKeys.map((storageKey) => ({ ticketId: t.id, phase: "BEFORE" as const, storageKey })),
     });
@@ -180,7 +181,8 @@ export async function changeStatus(
           ? checkTransition(t.status, to, { beforePhotos, afterPhotos: 3, partsEta, paymentRecorded: t.paymentSen !== null, pendingQuote: pendingQuotes > 0 })
           : null;
       if (!relaxed?.ok) throw new UserError(res.reason);
-      await consumeOverride(tx, extra!.overrideId!, "AFTER_PHOTOS", ticketId);
+      if (afterPhotos < 1) throw new UserError("Sekurang-kurangnya 1 gambar diperlukan");
+      await consumeOverride(tx, extra!.overrideId!, "AFTER_PHOTOS", ticketId, staffId);
     }
 
     const data: Prisma.TicketUpdateManyMutationInput = { status: to, version: { increment: 1 } };

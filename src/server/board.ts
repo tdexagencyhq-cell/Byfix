@@ -69,7 +69,7 @@ export async function getTimeline(ticketId: string): Promise<TimelineItem[]> {
     prisma.outboundMessage.findMany({ where: { ticketId } }),
     prisma.quote.findMany({ where: { ticketId } }),
     prisma.passwordAccess.findMany({ where: { ticketId } }),
-    prisma.override.findMany({ where: { ticketId } }),
+    prisma.override.findMany({ where: { ticketId, usedAt: { not: null } } }),
   ]);
   const staffIds = [...new Set([...events.map((e) => e.staffId), ...notes.map((n) => n.staffId), ...access.map((a) => a.staffId), ...overrides.map((o) => o.staffId)])];
   const staff = await prisma.staff.findMany({ where: { id: { in: staffIds } }, select: { id: true, name: true } });

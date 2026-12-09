@@ -27,8 +27,15 @@ export async function overrideGuard(input: { staffId: string; guard: string; rea
  * Atomically consumes an override inside `tx`. Valid only if it matches the failing guard, is unused,
  * younger than 10 minutes and (when bound) belongs to this ticket. Binds it to the ticket afterwards.
  */
-export async function consumeOverride(tx: Prisma.TransactionClient, overrideId: string, guard: OverridableGuard, ticketId: string): Promise<void> {
+export async function consumeOverride(tx: Prisma.TransactionClient, overrideId: string, guard: OverridableGuard, ticketId: string, actorId: string): Promise<void> {
   const now = new Date();
+  // Bound to the consumer: the creator, or anyone who may override themselves.
+  const row = await tx.override.findUnique({ where: { id: overrideId }, select: { staffId: true } });
+  if (!row) throw new UserError(OVERRIDE_INVALID);
+  if (row.staffId !== actorId) {
+    const actor = await tx.staff.findUnique({ where: { id: actorId }, select: { roles: true, active: true } });
+    if (!actor || !actor.active || !can(actor.roles as Role[], "guard.override")) throw new UserError(OVERRIDE_INVALID);
+  }
   const { count } = await tx.override.updateMany({
     where: {
       id: overrideId,

@@ -202,6 +202,7 @@ export async function confirmCheckin(draftId: string, input: ConfirmInput, staff
 
   const keys = input.beforePhotoKeys.filter(Boolean);
   if (keys.length < 3 && !input.overrideId) throw new Error("Ambil 3 gambar SEBELUM dahulu");
+  if (keys.length < 1) throw new Error("Sekurang-kurangnya 1 gambar diperlukan");
   if (new Set(keys).size !== keys.length || !keys.every((k) => k.startsWith("before/"))) throw new Error("Gambar SEBELUM tidak sah");
 
   const existing = await prisma.customer.findUnique({ where: { phone: p.phone } });

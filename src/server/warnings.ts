@@ -1,11 +1,15 @@
 import { prisma } from "./db";
-import { maskPhone } from "@/domain/phone";
+import { isValidImei } from "@/domain/imei";
+import { allowGlobal } from "./public-limiter";
+import { audit } from "./audit";
+import { UserError } from "./errors";
 import { warningsFor, WARNING_CODES, type Warning, type WarningCode } from "@/domain/warnings";
 
 export type WarningAck = { code: WarningCode; staffId: string; at: string };
 
 const CLOSED = ["SELESAI", "DIBATALKAN"] as const;
 
+/** Other owners as last-4-digit hints only (max 3). */
 /** Masked phones of other customers who registered this IMEI. */
 export async function imeiOtherOwnerPhones(imei: string | null | undefined, ownerCustomerId: string | null): Promise<string[]> {
   if (!imei) return [];
@@ -13,7 +17,7 @@ export async function imeiOtherOwnerPhones(imei: string | null | undefined, owne
     where: { imei, ...(ownerCustomerId ? { customerId: { not: ownerCustomerId } } : {}) },
     select: { customer: { select: { phone: true } } },
   });
-  return [...new Set(rows.map((r) => maskPhone(r.customer.phone)))];
+  return [...new Set(rows.map((r) => `••••${r.customer.phone.slice(-4)}`))].slice(0, 3);
 }
 
 /**
@@ -69,11 +73,27 @@ export function buildAck(codes: string[] | undefined, staffId: string, at = new 
   return valid.map((code) => ({ code, staffId, at: at.toISOString() }));
 }
 
-/** "Faham" on the ticket page: appends once per code. Never blocks anything. */
+/** "Faham" on the ticket page: atomic jsonb append, once per code. Never blocks anything. */
 export async function acknowledgeWarning(ticketId: string, code: string, staffId: string): Promise<void> {
   if (!(WARNING_CODES as readonly string[]).includes(code)) return;
-  const t = await prisma.ticket.findUniqueOrThrow({ where: { id: ticketId }, select: { warningsAck: true } });
-  const cur = parseAck(t.warningsAck);
-  if (cur.some((a) => a.code === code)) return;
-  await prisma.ticket.update({ where: { id: ticketId }, data: { warningsAck: [...cur, ...buildAck([code], staffId)] } });
+  const entry = JSON.stringify({ code, staffId, at: new Date().toISOString() });
+  await prisma.$executeRaw`
+    UPDATE "Ticket" SET "warningsAck" = "warningsAck" || ${entry}::jsonb
+    WHERE id = ${ticketId}
+      AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements("warningsAck") e WHERE e->>'code' = ${code})`;
+}
+
+const IMEI_LIMIT = 30;
+const IMEI_WINDOW_MS = 10 * 60_000;
+
+/** Counter IMEI lookup: validated, draft-bound, rate-limited and audited (it reveals other owners' phone hints). */
+export async function lookupDraftWarnings(staffId: string, draftId: string, imei: string): Promise<Warning[]> {
+  const clean = imei.trim();
+  if (!isValidImei(clean)) throw new UserError("IMEI tidak sah");
+  const row = await prisma.checkinDraft.findUnique({ where: { id: draftId } });
+  if (!row || row.consumedAt) throw new UserError("Draf tidak dijumpai");
+  if (!allowGlobal(`imei:${staffId}`, IMEI_LIMIT, IMEI_WINDOW_MS)) throw new UserError("Terlalu banyak carian, cuba sebentar lagi");
+  await audit(staffId, "imei.lookup", draftId);
+  const p = row.payload as unknown as { phone: string; wasWet: boolean | null };
+  return draftWarnings({ phone: p.phone, wasWet: p.wasWet ?? null }, clean);
 }
