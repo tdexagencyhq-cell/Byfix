@@ -84,6 +84,7 @@ test.beforeAll(async () => {
   await db.priceItem.create({ data: { brand: "Apple", model: MODEL, repairType: "Tukar skrin", grade: null, priceSen: 25000, costSen: 12000, warrantyMonths: 3 } });
 });
 test.afterAll(async () => {
+  // Needed because specs share one e2e DB and run alphabetically (full-flow before login):
   // login.spec expects the owner to still have to accept the pledge; undo the pledge this spec's owner login recorded.
   await db.staff.updateMany({ where: { username: "owner" }, data: { privacyPledgedAt: null } });
   await db.priceItem.deleteMany({ where: { brand: "Apple", model: MODEL } });

@@ -47,10 +47,10 @@ npm run build
 Cipta akaun pemilik (nama pengguna `owner`) menggunakan `SEED_OWNER_PASSWORD`:
 
 ```
-SEED_OWNER_PASSWORD='kata-laluan-panjang-anda' npx prisma db seed
+NODE_ENV=production SEED_OWNER_PASSWORD='kata-laluan-panjang-anda' npx prisma db seed
 ```
 
-Seed memerlukan pakej dev (`tsx`), jadi jalankannya sebelum `npm prune --omit=dev` jika anda memangkas. Menjalankan seed semula hanya menetapkan semula kata laluan `owner`. Tiada data harga contoh dimasukkan di produksi; muat naik senarai harga melalui menu Harga.
+Seed memerlukan pakej dev (`tsx`), jadi jalankannya sebelum `npm prune --omit=dev` jika anda memangkas. Menjalankan seed semula hanya menetapkan semula kata laluan `owner`. `NODE_ENV=production` memastikan tiada data harga contoh dimasukkan; muat naik senarai harga melalui menu Harga.
 
 Mulakan pelayan:
 
