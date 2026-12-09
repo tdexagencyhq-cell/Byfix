@@ -21,6 +21,7 @@ export interface ConfirmFormInput {
   linkInPerson: boolean;
   overrideId?: string;
   warningCodes?: string[];
+  updateProfile?: boolean;
 }
 
 export async function confirmCheckinAction(
@@ -48,6 +49,7 @@ export async function confirmCheckinAction(
         linkInPerson: input.linkInPerson,
         overrideId: input.overrideId || undefined,
         warningCodes: input.warningCodes,
+        updateProfile: input.updateProfile === true,
       },
       staff.id,
     );

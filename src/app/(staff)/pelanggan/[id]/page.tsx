@@ -10,6 +10,7 @@ import { SOURCES } from "@/domain/checkin";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { TagEditor } from "./TagEditor";
+import { ProfileCard } from "./ProfileCard";
 
 export const dynamic = "force-dynamic";
 
@@ -32,13 +33,15 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="space-y-1">
-          <h2 className="mb-2 text-lg font-semibold">Hubungan</h2>
-          <p>Telefon: {formatPhone(c.phone)}</p>
-          {c.email && <p>E-mel: {c.email}</p>}
-          {c.address && <p>Alamat: {c.address}</p>}
-          <p>Sumber: {sourceLabel}{c.source === "LAIN_LAIN" && c.sourceOther ? ` (${c.sourceOther})` : ""}</p>
-          <p className="text-byfix-muted">Pelanggan sejak {dFmt.format(c.createdAt)}</p>
+        <Card>
+          <ProfileCard
+            customerId={c.id}
+            initial={{ name: c.name, email: c.email, address: c.address }}
+            phone={formatPhone(c.phone)}
+            source={`${sourceLabel}${c.source === "LAIN_LAIN" && c.sourceOther ? ` (${c.sourceOther})` : ""}`}
+            since={dFmt.format(c.createdAt)}
+            editable={can(staff.roles, "customer.edit")}
+          />
         </Card>
         <Card className="space-y-2">
           <h2 className="text-lg font-semibold">Ringkasan</h2>

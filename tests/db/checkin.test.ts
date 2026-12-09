@@ -136,3 +136,33 @@ test("photo keys must be before/ keys and distinct", async () => {
   await expect(confirmCheckin(draftId, confirmInput({ beforePhotoKeys: ["before/1.jpg", "before/1.jpg", "before/3.jpg"] }), staff.id)).rejects.toThrow("Gambar SEBELUM");
   expect((await listOpenDrafts()).length).toBe(1);
 });
+
+test("returning customer with new details: both shown; kept unless counter picks 'Kemas kini profil' (audited)", async () => {
+  const staff = await makeStaff();
+  await findOrCreateCustomer({ phone: "0123456789", name: "Ali", email: "lama@example.com", source: "TT" });
+  const typed = { ...form, name: "Ali Bin Abu", email: "baru@example.com", address: "No 5 Jalan Baru" };
+
+  const kept = await submitDraft({ form: typed, signaturePng: PNG, secret: null }, { storage });
+  const v = await draftView(kept.draftId, storage);
+  expect(v.existingCustomer?.profileDiffs).toEqual([
+    { field: "name", label: "Nama", stored: "Ali", typed: "Ali Bin Abu" },
+    { field: "email", label: "Emel", stored: "lama@example.com", typed: "baru@example.com" },
+    { field: "address", label: "Alamat", stored: null, typed: "No 5 Jalan Baru" },
+  ]);
+  await confirmCheckin(kept.draftId, confirmInput({ linkInPerson: true }), staff.id);
+  let c = await prisma.customer.findUniqueOrThrow({ where: { phone: "60123456789" } });
+  expect([c.name, c.email, c.address]).toEqual(["Ali", "lama@example.com", null]);
+  expect(await prisma.auditLog.count({ where: { action: "customer.edit" } })).toBe(0);
+
+  const upd = await submitDraft({ form: typed, signaturePng: PNG, secret: null }, { storage });
+  await confirmCheckin(upd.draftId, confirmInput({ linkInPerson: true, updateProfile: true }), staff.id);
+  c = await prisma.customer.findUniqueOrThrow({ where: { phone: "60123456789" } });
+  expect([c.name, c.email, c.address]).toEqual(["Ali Bin Abu", "baru@example.com", "No 5 Jalan Baru"]);
+  expect(await prisma.auditLog.count({ where: { action: "customer.edit", staffId: staff.id, targetId: c.id } })).toBe(1);
+});
+
+test("blank typed fields never erase the stored profile", async () => {
+  await findOrCreateCustomer({ phone: "0123456789", name: "Ali Bin Abu", email: "ali@example.com", address: "Jalan 1", source: "TT" });
+  const d = await submitDraft({ form, signaturePng: PNG, secret: null }, { storage });
+  expect((await draftView(d.draftId, storage)).existingCustomer?.profileDiffs).toEqual([]);
+});

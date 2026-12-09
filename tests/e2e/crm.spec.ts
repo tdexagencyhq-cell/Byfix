@@ -59,3 +59,29 @@ test("carian, profil, tag dan nombor tiket", async ({ page }) => {
 
   expect(await db.auditLog.count({ where: { action: "customer.view" } })).toBeGreaterThanOrEqual(1);
 });
+
+test("pembetulan profil (PDPA): pengurus boleh, kaunter tidak", async ({ page, browser }) => {
+  const c = await db.customer.findUniqueOrThrow({ where: { phone: "60127654321" } });
+  await login(page, "kaunter1");
+  await page.goto(`/pelanggan/${c.id}`);
+  await expect(page.getByRole("heading", { name: "Ali CRM" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Betulkan profil" })).toHaveCount(0);
+
+  const ctx = await browser.newContext();
+  const mgr = await ctx.newPage();
+  await login(mgr, "pengurus1");
+  await mgr.goto(`/pelanggan/${c.id}`);
+  await mgr.getByRole("button", { name: "Betulkan profil" }).click();
+  await mgr.getByLabel("Alamat").fill("No 9 Jalan Betul");
+  await mgr.getByLabel("E-mel").fill("bukan-emel");
+  await mgr.getByRole("button", { name: "Simpan profil" }).click();
+  await expect(mgr.getByText("Emel tidak sah")).toBeVisible();
+  await mgr.getByLabel("E-mel").fill("ali.crm@example.com");
+  await mgr.getByRole("button", { name: "Simpan profil" }).click();
+  await expect(mgr.getByText("Profil dikemas kini")).toBeVisible();
+  await expect(mgr.getByText("Alamat: No 9 Jalan Betul")).toBeVisible();
+  await ctx.close();
+  const after = await db.customer.findUniqueOrThrow({ where: { id: c.id } });
+  expect([after.address, after.email]).toEqual(["No 9 Jalan Betul", "ali.crm@example.com"]);
+  expect(await db.auditLog.count({ where: { action: "customer.edit", targetId: c.id } })).toBe(1);
+});

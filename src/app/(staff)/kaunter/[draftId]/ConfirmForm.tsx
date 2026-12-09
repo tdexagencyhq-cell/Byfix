@@ -65,6 +65,7 @@ export function ConfirmForm({
   const [checklist, setChecklist] = useState<Record<string, string>>({});
   const [photos, setPhotos] = useState<string[]>([]);
   const [linkInPerson, setLinkInPerson] = useState(false);
+  const [updateProfile, setUpdateProfile] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ number: string } | null>(null);
@@ -83,7 +84,7 @@ export function ConfirmForm({
       const r = await confirmCheckinAction(draft.id, {
         priceItemId, warrantyMonths: warranty, assignedTechId: techId, etaLocal: eta, depositRm, depositMethod,
         imei, checklist, beforePhotoKeys: photos, linkInPerson,
-        overrideId: overrideId ?? undefined, warningCodes: acked,
+        overrideId: overrideId ?? undefined, warningCodes: acked, updateProfile,
       });
       if (r.ok) setResult({ number: r.number });
       else setError(r.error);
@@ -142,6 +143,24 @@ export function ConfirmForm({
                 Saya sahkan identiti pelanggan secara bersemuka dan pautkan ke rekod sedia ada (dicatat)
               </label>
             </>
+          )}
+          {draft.existingCustomer.profileDiffs.length > 0 && (
+            <div className="space-y-2 rounded-lg border border-byfix-border p-3" data-testid="profile-diffs">
+              <p className="font-medium">Butiran yang ditaip berbeza dengan profil tersimpan</p>
+              <table className="w-full text-left text-sm">
+                <thead className="text-byfix-muted"><tr><th className="py-1">Medan</th><th>Profil tersimpan</th><th>Ditaip hari ini</th></tr></thead>
+                <tbody>
+                  {draft.existingCustomer.profileDiffs.map((d) => (
+                    <tr key={d.field} className="border-t border-byfix-border"><td className="py-1">{d.label}</td><td>{d.stored ?? "—"}</td><td>{d.typed}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+              <label className="flex items-start gap-3">
+                <input type="checkbox" className="mt-1 h-5 w-5 accent-[#E30613]" checked={updateProfile} onChange={(e) => setUpdateProfile(e.target.checked)} />
+                Kemas kini profil dengan butiran yang ditaip (dicatat)
+              </label>
+              {!updateProfile && <p className="text-sm text-byfix-muted">Jika tidak ditanda, profil tersimpan dikekalkan.</p>}
+            </div>
           )}
           {draft.existingCustomer.tags.length > 0 && (
             <p className="flex flex-wrap gap-1" aria-label="Tag pelanggan">{draft.existingCustomer.tags.map((g) => <Badge key={g} tone="red">{g}</Badge>)}</p>

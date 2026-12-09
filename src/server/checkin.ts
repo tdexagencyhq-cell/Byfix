@@ -4,7 +4,7 @@ import { prisma } from "./db";
 import { getStorage, type Storage } from "./storage";
 import { isVerified } from "./otp";
 import { createTicket } from "./tickets";
-import { isReturningCustomer } from "./customers";
+import { isReturningCustomer, profileDiffs, updateCustomerProfile, type ProfileDiff } from "./customers";
 import { recordConsent } from "./consent";
 import { audit } from "./audit";
 import { issueQueueNumber, linkQueueTicket } from "./queue";
@@ -134,7 +134,7 @@ export interface DraftView {
   noticeVersion: string;
   signatureUrl: string;
   verified: boolean;
-  existingCustomer: { id: string; name: string; activeTicketNumbers: string[]; tags: string[] } | null;
+  existingCustomer: { id: string; name: string; activeTicketNumbers: string[]; tags: string[]; profileDiffs: ProfileDiff[] } | null;
   diagnosisFeeSen: number;
 }
 
@@ -174,7 +174,9 @@ export async function draftView(draftId: string, storage: Storage = getStorage()
     noticeVersion: p.noticeVersion,
     signatureUrl: await storage.signedUrl(p.signatureKey, 600),
     verified: !!existing && p.verifiedCustomerId === existing.id,
-    existingCustomer: existing ? { id: existing.id, name: existing.name, activeTicketNumbers: active, tags: existing.tags } : null,
+    existingCustomer: existing
+      ? { id: existing.id, name: existing.name, activeTicketNumbers: active, tags: existing.tags, profileDiffs: profileDiffs(existing, p) }
+      : null,
     diagnosisFeeSen: diagnosisFeeSen(returning),
   };
 }
@@ -194,6 +196,8 @@ export interface ConfirmInput {
   /** Single-use BEFORE_PHOTOS override (manager/owner). */
   overrideId?: string;
   warningCodes?: string[];
+  /** Returning customer typed different details: counter chose "Kemas kini profil" (audited customer.edit). */
+  updateProfile?: boolean;
 }
 
 const CHECK_VALUES = ["OK", "ROSAK", "TAK_DAPAT_DIUJI"];
@@ -289,6 +293,15 @@ export async function confirmCheckin(draftId: string, input: ConfirmInput, staff
     if (existing && !linked) await audit(staffId, "LINK_CUSTOMER_IN_PERSON", draftId);
   } catch (e) {
     console.error("audit failed", ticket.id, e);
+  }
+  if (existing && input.updateProfile) {
+    // Identity is verified (OTP) or confirmed in person above; apply only the fields that differ.
+    const diffs = profileDiffs(existing, p);
+    try {
+      if (diffs.length) await updateCustomerProfile(existing.id, staffId, Object.fromEntries(diffs.map((d) => [d.field, d.typed])), { checkRole: false });
+    } catch (e) {
+      console.error("profile update failed", ticket.id, e instanceof Error ? e.name : "Error");
+    }
   }
   try {
     await linkQueueTicket(draftId, ticket.id);

@@ -51,6 +51,7 @@ describe("can", () => {
       "customer.view": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER", "SOCIAL_ADMIN"],
       "customer.tag": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER"],
       "customer.export": ["OWNER", "MANAGER"],
+      "customer.edit": ["OWNER", "MANAGER"],
       "guard.override": ["OWNER", "MANAGER"],
       "message.resend": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER"],
       "pdpa.manage": ["OWNER"],

@@ -18,6 +18,7 @@ export type Action =
   | "customer.view"
   | "customer.tag"
   | "customer.export"
+  | "customer.edit"
   | "guard.override"
   | "message.resend"
   | "pdpa.manage";
@@ -36,6 +37,8 @@ const MATRIX: Record<Action, readonly Role[]> = {
   "customer.view": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER", "SOCIAL_ADMIN"],
   "customer.tag": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER"],
   "customer.export": ["OWNER", "MANAGER"],
+  // PDPA right of correction on /pelanggan/[id]. (Counter updates a returning customer only at check-in, audited.)
+  "customer.edit": ["OWNER", "MANAGER"],
   "guard.override": ["OWNER", "MANAGER"],
   "message.resend": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER"],
   "pdpa.manage": ["OWNER"],
