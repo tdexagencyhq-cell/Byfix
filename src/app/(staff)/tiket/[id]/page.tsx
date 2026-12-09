@@ -151,6 +151,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             <dt className="text-byfix-muted">Deposit</dt><dd>{formatRM(t.depositSen)}</dd>
             <dt className="font-semibold">Baki</dt><dd className="font-semibold">{formatRM(charge.balanceSen)}</dd>
           </dl>
+          <p className="mb-3 text-sm text-byfix-muted">Tiket ditutup (Selesai) sebaik bayaran direkod; pelanggan menerima invois dan waranti melalui WhatsApp.</p>
           <PaymentForm ticketId={t.id} balanceSen={charge.balanceSen} needsTest={!t.needsPassword} />
         </Card>
       )}

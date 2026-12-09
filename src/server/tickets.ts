@@ -149,6 +149,59 @@ export async function createTicket(input: CreateTicketInput, staffId: string): P
 
 const STALE = "Tiket telah dikemas kini, muat semula";
 
+type Tx = Prisma.TransactionClient;
+
+/**
+ * Applies one status change inside the caller's transaction: guards, version bump, StatusEvent and
+ * side effects (password deletion). The caller emits the notification after commit.
+ */
+export async function changeStatusTx(
+  tx: Tx,
+  ticketId: string,
+  to: TicketStatus,
+  staffId: string,
+  expectedVersion: number,
+  extra?: { partsEta?: Date; overrideId?: string },
+): Promise<Ticket> {
+  const t = await tx.ticket.findUnique({ where: { id: ticketId } });
+  if (!t) throw new UserError("Tiket tidak dijumpai");
+  if (t.version !== expectedVersion) throw new UserError(STALE);
+
+  const [beforePhotos, afterPhotos, pendingQuotes] = await Promise.all([
+    tx.ticketPhoto.count({ where: { ticketId, phase: "BEFORE" } }),
+    tx.ticketPhoto.count({ where: { ticketId, phase: "AFTER" } }),
+    tx.quote.count({ where: { ticketId, decision: null, autoApproved: false } }),
+  ]);
+  const partsEta = (to === "TUNGGU_PART" ? extra?.partsEta : undefined) ?? t.partsEta;
+  const res = checkTransition(t.status, to, {
+    beforePhotos,
+    afterPhotos,
+    partsEta,
+    paymentRecorded: t.paymentSen !== null,
+    pendingQuote: pendingQuotes > 0,
+  });
+  if (!res.ok) {
+    // Only the AFTER photo guard on QC -> SIAP_DIAMBIL can be overridden; legality is never relaxed.
+    const relaxed =
+      extra?.overrideId && to === "SIAP_DIAMBIL" && afterPhotos < 3
+        ? checkTransition(t.status, to, { beforePhotos, afterPhotos: 3, partsEta, paymentRecorded: t.paymentSen !== null, pendingQuote: pendingQuotes > 0 })
+        : null;
+    if (!relaxed?.ok) throw new UserError(relaxed && !relaxed.ok ? relaxed.reason : res.reason);
+    if (afterPhotos < 1) throw new UserError("Sekurang-kurangnya 1 gambar diperlukan");
+    await consumeOverride(tx, extra!.overrideId!, "AFTER_PHOTOS", ticketId, staffId);
+  }
+
+  const data: Prisma.TicketUpdateManyMutationInput = { status: to, version: { increment: 1 } };
+  // "Customer refused the extra" only matters while the technician decides in DIAGNOSIS.
+  if (to !== "DIAGNOSIS") data.extraRefused = false;
+  if (to === "TUNGGU_PART" && extra?.partsEta) data.partsEta = extra.partsEta;
+  if (to === "SELESAI" || to === "DIBATALKAN") data.secretSealed = null;
+  const { count } = await tx.ticket.updateMany({ where: { id: ticketId, version: expectedVersion }, data });
+  if (count !== 1) throw new UserError(STALE);
+  await tx.statusEvent.create({ data: { ticketId, from: t.status, to, staffId } });
+  return tx.ticket.findUniqueOrThrow({ where: { id: ticketId } });
+}
+
 export async function changeStatus(
   ticketId: string,
   to: TicketStatus,
@@ -156,46 +209,7 @@ export async function changeStatus(
   expectedVersion: number,
   extra?: { partsEta?: Date; overrideId?: string },
 ): Promise<Ticket> {
-  const updated = await prisma.$transaction(async (tx) => {
-    const t = await tx.ticket.findUnique({ where: { id: ticketId } });
-    if (!t) throw new UserError("Tiket tidak dijumpai");
-    if (t.version !== expectedVersion) throw new UserError(STALE);
-
-    const [beforePhotos, afterPhotos, pendingQuotes] = await Promise.all([
-      tx.ticketPhoto.count({ where: { ticketId, phase: "BEFORE" } }),
-      tx.ticketPhoto.count({ where: { ticketId, phase: "AFTER" } }),
-      tx.quote.count({ where: { ticketId, decision: null, autoApproved: false } }),
-    ]);
-    const partsEta = (to === "TUNGGU_PART" ? extra?.partsEta : undefined) ?? t.partsEta;
-    const res = checkTransition(t.status, to, {
-      beforePhotos,
-      afterPhotos,
-      partsEta,
-      paymentRecorded: t.paymentSen !== null,
-      pendingQuote: pendingQuotes > 0,
-    });
-    if (!res.ok) {
-      // Only the AFTER photo guard on QC -> SIAP_DIAMBIL can be overridden; legality is never relaxed.
-      const relaxed =
-        extra?.overrideId && to === "SIAP_DIAMBIL" && afterPhotos < 3
-          ? checkTransition(t.status, to, { beforePhotos, afterPhotos: 3, partsEta, paymentRecorded: t.paymentSen !== null, pendingQuote: pendingQuotes > 0 })
-          : null;
-      if (!relaxed?.ok) throw new UserError(res.reason);
-      if (afterPhotos < 1) throw new UserError("Sekurang-kurangnya 1 gambar diperlukan");
-      await consumeOverride(tx, extra!.overrideId!, "AFTER_PHOTOS", ticketId, staffId);
-    }
-
-    const data: Prisma.TicketUpdateManyMutationInput = { status: to, version: { increment: 1 } };
-    // "Customer refused the extra" only matters while the technician decides in DIAGNOSIS.
-    if (to !== "DIAGNOSIS") data.extraRefused = false;
-    if (to === "TUNGGU_PART" && extra?.partsEta) data.partsEta = extra.partsEta;
-    if (to === "SELESAI" || to === "DIBATALKAN") data.secretSealed = null;
-    const { count } = await tx.ticket.updateMany({ where: { id: ticketId, version: expectedVersion }, data });
-    if (count !== 1) throw new UserError(STALE);
-    await tx.statusEvent.create({ data: { ticketId, from: t.status, to, staffId } });
-    return tx.ticket.findUniqueOrThrow({ where: { id: ticketId } });
-  });
-
+  const updated = await prisma.$transaction((tx) => changeStatusTx(tx, ticketId, to, staffId, expectedVersion, extra));
   await emit(ticketId, { kind: "STATUS", to });
   return updated;
 }

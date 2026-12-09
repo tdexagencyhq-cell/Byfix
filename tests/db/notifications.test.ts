@@ -103,13 +103,24 @@ test("notify does not throw when the send fails", async () => {
 test("selesai message includes review link, total and warranty", async () => {
   const t = await mk();
   const siap = await toSiap(t.id, t.version);
-  await recordPayment(t.id, counterId, { method: "TUNAI", amountSen: 25000, testedInFrontOfCustomer: true });
+  expect(siap.status).toBe("SIAP_DIAMBIL");
   fake.reset();
-  await changeStatus(t.id, "SELESAI", counterId, siap.version + 1);
+  // Recording the payment closes the ticket and sends byfix_selesai (final review I1).
+  await recordPayment(t.id, counterId, { method: "TUNAI", amountSen: 25000, testedInFrontOfCustomer: true });
   const c = fake.calls.find((x) => x.name === "byfix_selesai")!;
   expect(c.params[1]).toBe("RM 250.00");
   expect(c.params).toContain("https://g.page/r/byfix/review");
   expect(c.params[2]).not.toBe("-");
+});
+
+test("counter payment sends exactly one byfix_selesai per recipient", async () => {
+  const t = await mk({ altPhone: "013-999 8888" });
+  await toSiap(t.id, t.version);
+  fake.reset();
+  await recordPayment(t.id, counterId, { method: "TUNAI", amountSen: 25000, testedInFrontOfCustomer: true });
+  const sel = fake.calls.filter((x) => x.name === "byfix_selesai");
+  expect(sel.map((x) => x.to).sort()).toEqual(["60123456789", "60139998888"]);
+  expect(fake.calls).toHaveLength(2);
 });
 
 test("empty GOOGLE_REVIEW_URL sends an empty param", async () => {

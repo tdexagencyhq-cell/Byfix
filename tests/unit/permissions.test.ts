@@ -63,6 +63,11 @@ describe("can", () => {
     }
   });
 
+  test("counter closes tickets through payment.record, not ticket.status", () => {
+    expect(can(["COUNTER"], "payment.record")).toBe(true);
+    expect(can(["COUNTER"], "ticket.status")).toBe(false);
+  });
+
   test("multi-role: true if any role grants", () => {
     expect(can(["COUNTER", "TECHNICIAN"], "ticket.status")).toBe(true);
     expect(can(["COUNTER", "SOCIAL_ADMIN"], "ticket.status")).toBe(false);

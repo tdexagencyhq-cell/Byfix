@@ -26,6 +26,8 @@ const MATRIX: Record<Action, readonly Role[]> = {
   "checkin.confirm": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER"],
   "ticket.view": ["OWNER", "MANAGER", "TECHNICIAN", "COUNTER"],
   "ticket.status": ["OWNER", "MANAGER", "TECHNICIAN"],
+  // Recording the payment also closes the ticket (-> SELESAI), so COUNTER can finish a collection
+  // without holding ticket.status.
   "payment.record": ["OWNER", "MANAGER", "COUNTER", "TECHNICIAN"],
   "ticket.quote": ["OWNER", "MANAGER", "TECHNICIAN"],
   "inbox.use": ["OWNER", "MANAGER", "SOCIAL_ADMIN"],

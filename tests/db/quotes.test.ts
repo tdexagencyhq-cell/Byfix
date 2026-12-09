@@ -197,8 +197,8 @@ test("payment includes approved extras and deposit; sets warranty with month-end
   });
   const paid = await getTicket(t.id);
   expect(paid.warrantyEndsAt).toEqual(new Date("2027-02-28T00:00:00+08:00"));
-  await changeStatus(t.id, "SELESAI", techId, paid.version);
-  expect((await getTicket(t.id)).status).toBe("SELESAI");
+  // Payment closes the ticket itself (final review I1).
+  expect(paid.status).toBe("SELESAI");
   await expect(recordPayment(t.id, techId, { method: "KAD", amountSen: 28000, testedInFrontOfCustomer: true })).rejects.toThrow();
 });
 
@@ -216,6 +216,24 @@ test("diagnosis-fee only payment when device cannot be repaired: no warranty", a
   await changeStatus(t.id, "TIDAK_DAPAT_DIBAIKI", techId, t.version);
   const p = await recordPayment(t.id, techId, { method: "TUNAI", amountSen: 2000, testedInFrontOfCustomer: true });
   expect(p.warrantyEndsAt).toBeNull();
+  expect(p.status).toBe("SELESAI");
+  expect(p.secretSealed).toBeNull();
+});
+
+test("COUNTER records payment: ticket closes to SELESAI in the same step, password deleted, audited", async () => {
+  const { id } = await readyTicket();
+  const before = await getTicket(id);
+  expect(before.secretSealed).not.toBeNull();
+  const seen: string[] = [];
+  setTicketEventHandler((_id, e) => void seen.push(e.kind === "STATUS" ? `STATUS:${e.to}` : e.kind));
+  const p = await recordPayment(id, counterId, { method: "TUNAI", amountSen: 25000, testedInFrontOfCustomer: true });
+  expect(p.status).toBe("SELESAI");
+  expect(p.secretSealed).toBeNull();
+  expect(p.paymentSen).toBe(25000);
+  expect(seen).toEqual(["STATUS:SELESAI"]);
+  const ev = await prisma.statusEvent.findFirstOrThrow({ where: { ticketId: id, to: "SELESAI" } });
+  expect(ev).toMatchObject({ from: "SIAP_DIAMBIL", staffId: counterId });
+  expect(await prisma.auditLog.count({ where: { action: "PAYMENT_RECORDED", targetId: id } })).toBe(1);
 });
 
 test("notes", async () => {

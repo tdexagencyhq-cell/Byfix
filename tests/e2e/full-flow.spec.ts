@@ -233,7 +233,7 @@ test("QC, 3 gambar SELEPAS, siap diambil (byfix_siap), bayaran, selesai (byfix_s
   await page.getByLabel("Jumlah dibayar (RM)").fill("330");
   await page.getByRole("button", { name: "Rekod bayaran" }).click();
   await expect(page.getByText("Bayaran direkod")).toBeVisible();
-  await page.getByRole("button", { name: "Selesai" }).click();
+  // Recording the payment closes the ticket: no separate "Selesai" step.
   await expect(page.getByText("Tiada perubahan status lagi")).toBeVisible();
   await expect(page.getByRole("button", { name: "Lihat password" })).toHaveCount(0);
   await ctx.close();

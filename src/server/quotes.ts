@@ -3,7 +3,7 @@ import type { Prisma, Quote, QuoteDecision, Ticket } from "@prisma/client";
 import { prisma } from "./db";
 import { UserError, GENERIC_ERROR } from "./errors";
 import { audit } from "./audit";
-import { emit, vaultKey } from "./tickets";
+import { changeStatusTx, emit, vaultKey } from "./tickets";
 import { hmac, hmacEquals } from "./hmac";
 import { getStorage } from "./storage";
 import { openSecret, type DeviceSecret } from "@/domain/password-vault";
@@ -203,16 +203,32 @@ export async function approvedExtrasSen(ticketId: string): Promise<number> {
   return agg._sum.extraSen ?? 0;
 }
 
+const IN_REPAIR: readonly TicketStatus[] = ["SEDANG_BAIKI", "QC", "SIAP_DIAMBIL"];
+
+/**
+ * Whether the repair went ahead (diagnosis fee waived). Derived from history for closed tickets:
+ * SELESAI counts only when the ticket passed Siap diambil (TIDAK_DAPAT_DIBAIKI -> SELESAI never does).
+ */
+export async function repairProceeded(t: Pick<Ticket, "id" | "status">): Promise<boolean> {
+  if (IN_REPAIR.includes(t.status)) return true;
+  if (t.status !== "SELESAI") return false;
+  return (await prisma.statusEvent.count({ where: { ticketId: t.id, to: "SIAP_DIAMBIL" } })) > 0;
+}
+
 export async function ticketCharge(t: Ticket) {
   return finalChargeSen({
     agreedSen: t.agreedSen,
     approvedExtrasSen: await approvedExtrasSen(t.id),
-    repairProceeded: t.status === "SIAP_DIAMBIL",
+    repairProceeded: await repairProceeded(t),
     isReturning: t.isReturning,
     depositSen: t.depositSen,
   });
 }
 
+/**
+ * Records the final payment and closes the ticket (SIAP_DIAMBIL or TIDAK_DAPAT_DIBAIKI -> SELESAI) in one
+ * transaction, so whoever takes the money (counter included) also triggers byfix_selesai and the password deletion.
+ */
 export async function recordPayment(
   ticketId: string,
   staffId: string,
@@ -226,7 +242,7 @@ export async function recordPayment(
     throw new UserError("Bayaran hanya boleh direkod apabila tiket Siap diambil");
   }
   if (t.paymentSen !== null) throw new UserError("Bayaran sudah direkod");
-  const repairProceeded = t.status === "SIAP_DIAMBIL";
+  const proceeded = t.status === "SIAP_DIAMBIL";
   const charge = await ticketCharge(t);
   if (!Number.isInteger(input.amountSen) || input.amountSen !== charge.balanceSen) {
     throw new UserError(`Jumlah bayaran mesti sama dengan baki ${formatRM(charge.balanceSen)}`);
@@ -234,7 +250,7 @@ export async function recordPayment(
   if (!t.needsPassword && !input.testedInFrontOfCustomer) throw new UserError("Uji fon di depan pelanggan dahulu");
 
   let warrantyEnds: Date | null = null;
-  if (repairProceeded) {
+  if (proceeded) {
     const [chosen, item] = await Promise.all([
       prisma.quote.findFirst({
         where: { ticketId, decision: "SETUJU", chosenWarrantyMonths: { not: null } },
@@ -249,19 +265,24 @@ export async function recordPayment(
     });
     warrantyEnds = warrantyEndsAt(now, months);
   }
-  const { count } = await prisma.ticket.updateMany({
-    where: { id: ticketId, paymentSen: null, status: t.status },
-    data: {
-      paymentSen: input.amountSen,
-      paymentMethod: input.method,
-      paidAt: now,
-      warrantyEndsAt: warrantyEnds,
-      version: { increment: 1 },
-    },
+  const closed = await prisma.$transaction(async (tx) => {
+    const { count } = await tx.ticket.updateMany({
+      where: { id: ticketId, paymentSen: null, status: t.status },
+      data: {
+        paymentSen: input.amountSen,
+        paymentMethod: input.method,
+        paidAt: now,
+        warrantyEndsAt: warrantyEnds,
+        version: { increment: 1 },
+      },
+    });
+    if (count !== 1) throw new UserError("Tiket telah dikemas kini, muat semula");
+    await tx.auditLog.create({ data: { staffId, action: "PAYMENT_RECORDED", targetId: ticketId } });
+    const paid = await tx.ticket.findUniqueOrThrow({ where: { id: ticketId }, select: { version: true } });
+    return changeStatusTx(tx, ticketId, "SELESAI", staffId, paid.version);
   });
-  if (count !== 1) throw new UserError("Tiket telah dikemas kini, muat semula");
-  await audit(staffId, "PAYMENT_RECORDED", ticketId);
-  return prisma.ticket.findUniqueOrThrow({ where: { id: ticketId } });
+  await emit(ticketId, { kind: "STATUS", to: "SELESAI" });
+  return closed;
 }
 
 // ---- customer side ---------------------------------------------------------------------
