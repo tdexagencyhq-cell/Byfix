@@ -15,6 +15,8 @@ const NOTIFY_STATUSES: readonly TicketStatus[] = [
   "TUNGGU_PART",
   "SIAP_DIAMBIL",
   "SELESAI",
+  // Customer must collect the device and pay the diagnosis fee.
+  "TIDAK_DAPAT_DIBAIKI",
 ];
 
 const REMINDER_DELAY_MS = 24 * 60 * 60 * 1000;

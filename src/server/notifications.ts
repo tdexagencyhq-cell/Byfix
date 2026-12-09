@@ -63,6 +63,10 @@ async function plan(ticketId: string, e: NotifyEvent): Promise<Plan | null> {
           const charge = await ticketCharge(t);
           return { template: "byfix_siap", params: () => buildParams("byfix_siap", { no_tiket: t.number, model: device, baki: formatRM(charge.balanceSen), link_status: linkStatus }) };
         }
+        case "TIDAK_DAPAT_DIBAIKI": {
+          const charge = await ticketCharge(t);
+          return { template: "byfix_tidak_dapat", params: () => buildParams("byfix_tidak_dapat", { no_tiket: t.number, model: device, caj: formatRM(charge.totalSen), link_status: linkStatus }) };
+        }
         case "SELESAI": {
           const total = (t.paymentSen ?? 0) + t.depositSen;
           return {

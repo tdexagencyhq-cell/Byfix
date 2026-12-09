@@ -129,7 +129,8 @@ export async function statusOptions(ticketId: string): Promise<StatusOption[]> {
     prisma.ticketPhoto.count({ where: { ticketId, phase: "AFTER" } }),
     prisma.quote.count({ where: { ticketId, decision: null, autoApproved: false } }),
   ]);
-  return nextStatuses(t.status).map((to) => {
+  // Menunggu kelulusan is entered only by sending a quote (Kerosakan tambahan), never by a status button.
+  return nextStatuses(t.status).filter((to) => to !== "MENUNGGU_KELULUSAN").map((to) => {
     const needsPartsEta = to === "TUNGGU_PART" && t.partsEta === null;
     const res = checkTransition(t.status, to, {
       beforePhotos,

@@ -21,7 +21,7 @@ test("quiet statuses", () => {
 });
 
 test("notify statuses", () => {
-  for (const to of ["DITERIMA", "MENUNGGU_KELULUSAN", "TUNGGU_PART", "SIAP_DIAMBIL", "SELESAI"] as const) {
+  for (const to of ["DITERIMA", "MENUNGGU_KELULUSAN", "TUNGGU_PART", "SIAP_DIAMBIL", "SELESAI", "TIDAK_DAPAT_DIBAIKI"] as const) {
     expect(shouldNotify({ kind: "STATUS", to })).toBe(true);
   }
 });

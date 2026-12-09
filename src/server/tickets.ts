@@ -148,6 +148,7 @@ export async function createTicket(input: CreateTicketInput, staffId: string): P
 }
 
 const STALE = "Tiket telah dikemas kini, muat semula";
+export const USE_QUOTE = "Gunakan Kerosakan tambahan untuk hantar sebut harga";
 
 type Tx = Prisma.TransactionClient;
 
@@ -166,6 +167,8 @@ export async function changeStatusTx(
   const t = await tx.ticket.findUnique({ where: { id: ticketId } });
   if (!t) throw new UserError("Tiket tidak dijumpai");
   if (t.version !== expectedVersion) throw new UserError(STALE);
+  // Only createQuote enters Menunggu kelulusan: it creates the quote and sends the approval link.
+  if (to === "MENUNGGU_KELULUSAN") throw new UserError(USE_QUOTE);
 
   const [beforePhotos, afterPhotos, pendingQuotes] = await Promise.all([
     tx.ticketPhoto.count({ where: { ticketId, phase: "BEFORE" } }),

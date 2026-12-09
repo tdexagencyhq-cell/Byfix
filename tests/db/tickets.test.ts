@@ -7,6 +7,7 @@ import {
   searchTickets,
   setTicketEventHandler,
 } from "@/server/tickets";
+import { statusOptions } from "@/server/board";
 import { resetDb, makeStaff, validInput, addPhotos } from "./helpers";
 
 let staffId: string;
@@ -138,4 +139,14 @@ test("empty photo keys are not persisted", async () => {
   const t = await createTicket({ ...validInput, beforePhotoKeys: ["a", "", "b", "c"] }, staffId);
   const keys = (await prisma.ticketPhoto.findMany({ where: { ticketId: t.id } })).map((p) => p.storageKey);
   expect(keys.sort()).toEqual(["a", "b", "c"]);
+});
+
+test("manual change to MENUNGGU_KELULUSAN is refused: only a quote enters it", async () => {
+  const t = await createTicket(validInput, staffId);
+  const d = await changeStatus(t.id, "DIAGNOSIS", staffId, t.version);
+  await expect(changeStatus(t.id, "MENUNGGU_KELULUSAN", staffId, d.version)).rejects.toThrow(
+    "Gunakan Kerosakan tambahan untuk hantar sebut harga",
+  );
+  expect((await getTicket(t.id)).status).toBe("DIAGNOSIS");
+  expect((await statusOptions(t.id)).map((o) => o.to)).not.toContain("MENUNGGU_KELULUSAN");
 });

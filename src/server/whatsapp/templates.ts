@@ -7,6 +7,7 @@ export const TEMPLATES = {
   byfix_tunggu_part: ["no_tiket", "tarikh_anggaran", "link_status"],
   byfix_part_lewat: ["no_tiket", "link_status"],
   byfix_siap: ["no_tiket", "model", "baki", "link_status"],
+  byfix_tidak_dapat: ["no_tiket", "model", "caj", "link_status"],
   byfix_selesai: ["no_tiket", "jumlah", "waranti_hingga", "link_status", "link_review"],
   /** Authentication category. */
   byfix_kod: ["kod"],

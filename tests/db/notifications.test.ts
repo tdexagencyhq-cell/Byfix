@@ -92,6 +92,16 @@ test("failure recorded, status change still succeeds, resend works", async () =>
   await expect(resendMessage(failed!.id)).rejects.toThrow(/gagal/);
 });
 
+test("TIDAK_DAPAT_DIBAIKI tells primary and alternate to collect and states the diagnosis fee", async () => {
+  const t = await mk({ altPhone: "013-999 8888" });
+  const d = await changeStatus(t.id, "DIAGNOSIS", techId, t.version);
+  fake.reset();
+  await changeStatus(t.id, "TIDAK_DAPAT_DIBAIKI", techId, d.version);
+  expect(fake.calls.map((c) => c.name)).toEqual(["byfix_tidak_dapat", "byfix_tidak_dapat"]);
+  expect(fake.calls.map((c) => c.to).sort()).toEqual(["60123456789", "60139998888"]);
+  expect(fake.calls[0].params).toEqual([t.number, "Apple iPhone 12", "RM 20.00", `https://byfix.test/t/${t.statusToken}`]);
+});
+
 test("notify does not throw when the send fails", async () => {
   const t = await mk();
   fake.failNext("boom");

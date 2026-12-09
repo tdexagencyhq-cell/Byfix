@@ -13,6 +13,7 @@ Semua templat berkategori **Utility**, kecuali `byfix_kod` yang berkategori **Au
 | `byfix_tunggu_part` | Utility | ms | Status Tunggu part |
 | `byfix_part_lewat` | Utility | ms | Tarikh anggaran part sudah lepas |
 | `byfix_siap` | Utility | ms | Siap diambil |
+| `byfix_tidak_dapat` | Utility | ms | Tidak dapat dibaiki (ambil peranti, caj diagnosis) |
 | `byfix_selesai` | Utility | ms | Selesai (invois, waranti, pautan ulasan) |
 | `byfix_kod` | Authentication | ms | Kod pengesahan check-in `/daftar` |
 
@@ -133,6 +134,24 @@ Berita baik! Tiket {{1}}: {{2}} anda sudah siap dan boleh diambil di BYFIX. Baki
 Contoh:
 
 > Berita baik! Tiket R-2612-0003: Apple iPhone 11 anda sudah siap dan boleh diambil di BYFIX. Baki untuk dibayar: RM 330.00. Butiran: https://byfix.example/t/AbC123... Terima kasih kerana memilih Byfix.
+
+## byfix_tidak_dapat
+
+Kategori: Utility. Bahasa: ms.
+
+Parameter: 1 `no_tiket`, 2 `model`, 3 `caj`, 4 `link_status`
+
+`caj` ialah yuran diagnosis (RM 20 pelanggan baharu, RM 10 pelanggan lama). Deposit (jika ada) ditolak semasa bayaran di kaunter dan dipaparkan di halaman status.
+
+Badan:
+
+```
+Maaf, tiket {{1}}: {{2}} anda tidak dapat dibaiki. Sila ambil peranti anda di BYFIX. Caj diagnosis: {{3}}. Butiran: {{4}} Sebarang pertanyaan, balas mesej ini.
+```
+
+Contoh:
+
+> Maaf, tiket R-2612-0003: Apple iPhone 11 anda tidak dapat dibaiki. Sila ambil peranti anda di BYFIX. Caj diagnosis: RM 20.00. Butiran: https://byfix.example/t/AbC123... Sebarang pertanyaan, balas mesej ini.
 
 ## byfix_selesai
 
