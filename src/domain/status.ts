@@ -1,3 +1,5 @@
+import { QC_INCOMPLETE } from "@/domain/qc";
+
 export type TicketStatus =
   | "DITERIMA"
   | "DIAGNOSIS"
@@ -45,6 +47,8 @@ export interface TransitionContext {
   partsEta: Date | null;
   paymentRecorded: boolean;
   pendingQuote: boolean;
+  /** Post-repair test checklist done (QC -> SIAP_DIAMBIL). Never overridable. */
+  qcComplete: boolean;
 }
 
 export type TransitionResult = { ok: true } | { ok: false; reason: string };
@@ -77,6 +81,7 @@ export function checkTransition(
       if (ctx.pendingQuote) return { ok: false, reason: "Menunggu kelulusan pelanggan" };
       break;
     case "SIAP_DIAMBIL":
+      if (!ctx.qcComplete) return { ok: false, reason: QC_INCOMPLETE };
       if (ctx.afterPhotos < 3) return { ok: false, reason: "Ambil 3 gambar SELEPAS dahulu" };
       break;
     case "TUNGGU_PART":

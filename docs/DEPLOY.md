@@ -129,17 +129,38 @@ Pelanggan mendaftar sendiri di `https://sistem.byfix.my/daftar` (tiada log masuk
 - Gambar dipadam secara automatik oleh kerja berjadual selepas waranti tamat (atau 30 hari selepas bayaran jika tiada waranti).
 - Tetapkan `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` (dan `S3_REGION` jika perlu), kemudian ambil satu tiket ujian dengan 3 gambar untuk memastikan muat naik berfungsi.
 
-## 10. Sandaran Postgres
+## 10. Sandaran Postgres (wajib disulitkan)
 
-Hos pangkalan data yang diurus biasanya menyediakan sandaran harian; hidupkan. Jika memasang sendiri, tambah cron harian:
+Sandaran mengandungi data peribadi pelanggan (PDPA), jadi **setiap fail sandaran mesti disulitkan sebelum ditulis ke cakera**. Jangan simpan fail `pg_dump` yang tidak disulitkan di mana-mana.
 
-```
-0 3 * * * pg_dump -Fc "$DATABASE_URL" -f /sandaran/byfix-$(date +\%F).dump && find /sandaran -name 'byfix-*.dump' -mtime +14 -delete
-```
+1. Pemilik menjana pasangan kunci [age](https://age-encryption.org) **di komputer sendiri** (bukan di pelayan):
 
-- Salin fail sandaran ke lokasi lain (bucket berasingan atau komputer pemilik); sandaran di pelayan yang sama tidak melindungi jika pelayan rosak.
-- Uji pemulihan sekurang-kurangnya sekali: `pg_restore -d byfix_ujian fail.dump`.
-- Simpan `VAULT_KEY` dan `SESSION_SECRET` secara berasingan; tanpa `VAULT_KEY`, password peranti dalam sandaran tidak boleh dibuka.
+   ```
+   age-keygen -o byfix-sandaran.key
+   ```
+
+   Fail `byfix-sandaran.key` (kunci rahsia) disimpan **luar talian** oleh pemilik sahaja (contoh: pemacu USB dalam peti besi, dan satu salinan kertas). Hanya kunci awam (`age1...`, baris "public key") diletakkan di pelayan.
+
+2. Cron harian di pelayan menyulitkan terus semasa sandaran (tiada fail mentah):
+
+   ```
+   0 3 * * * pg_dump -Fc "$DATABASE_URL" | age -r age1KUNCIAWAMANDA -o /sandaran/byfix-$(date +\%F).dump.age && find /sandaran -name 'byfix-*.dump.age' -mtime +14 -delete
+   ```
+
+   Alternatif GPG: `pg_dump -Fc "$DATABASE_URL" | gpg --encrypt --recipient sandaran@byfix.my -o /sandaran/byfix-$(date +\%F).dump.gpg` (kunci rahsia GPG juga disimpan luar talian oleh pemilik).
+
+3. Salin fail `.age` ke lokasi lain (bucket berasingan atau komputer pemilik); sandaran di pelayan yang sama tidak melindungi jika pelayan rosak.
+
+4. **Uji pemulihan setiap bulan** di komputer pemilik atau pelayan ujian, menggunakan kunci luar talian:
+
+   ```
+   age -d -i byfix-sandaran.key byfix-2026-12-01.dump.age | pg_restore -d byfix_ujian
+   ```
+
+   Catat tarikh ujian. Jika gagal, betulkan sebelum sandaran seterusnya.
+
+- Jika hos pangkalan data yang diurus menyediakan sandaran harian, pastikan sandaran itu disulitkan semasa disimpan (encryption at rest) dan tetap jalankan sandaran `age` di atas sebagai salinan berasingan.
+- Simpan `VAULT_KEY` dan `SESSION_SECRET` secara berasingan daripada sandaran; tanpa `VAULT_KEY`, password peranti dalam sandaran tidak boleh dibuka.
 - Log audit patut disimpan 7 tahun (lihat `docs/PDPA.md`).
 
 ## 11. Senarai semak sebelum go-live
@@ -150,7 +171,7 @@ Hos pangkalan data yang diurus biasanya menyediakan sandaran harian; hidupkan. J
 - [ ] Webhook Meta disahkan; semua templat diluluskan
 - [ ] Tiket ujian: gambar dimuat naik, WhatsApp `byfix_diterima` sampai
 - [ ] QR `/daftar` dicetak, TV berfungsi
-- [ ] Sandaran Postgres berjalan dan pemulihan diuji
+- [ ] Sandaran Postgres **disulitkan** (age/gpg) berjalan, kunci rahsia disimpan luar talian oleh pemilik, dan pemulihan diuji (ulang setiap bulan)
 
 ## 12. Perkara yang pemilik masih perlu putuskan atau bekalkan
 

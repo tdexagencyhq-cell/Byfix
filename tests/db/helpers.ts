@@ -36,3 +36,12 @@ export async function addPhotos(ticketId: string, phase: "BEFORE" | "AFTER", n =
     data: Array.from({ length: n }, (_, i) => ({ ticketId, phase, storageKey: `${phase}-${i}` })),
   });
 }
+
+/** Marks the post-repair test checklist complete (needed for QC -> SIAP_DIAMBIL). */
+export async function addQcChecklist(ticketId: string) {
+  const { QC_CHECKLIST_ITEMS } = await import("@/domain/qc");
+  await prisma.ticket.update({
+    where: { id: ticketId },
+    data: { qcChecklist: { items: Object.fromEntries(QC_CHECKLIST_ITEMS.map((k) => [k, "OK"])), staffId: "test", at: new Date().toISOString() } },
+  });
+}

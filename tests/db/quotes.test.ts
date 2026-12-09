@@ -17,7 +17,7 @@ import {
   publicQuoteView,
   approvedExtrasSen,
 } from "@/server/quotes";
-import { resetDb, makeStaff, validInput, addPhotos } from "./helpers";
+import { resetDb, makeStaff, validInput, addPhotos, addQcChecklist } from "./helpers";
 
 let counterId: string;
 let techId: string;
@@ -200,6 +200,7 @@ async function readyTicket(extra: Partial<typeof validInput> = {}) {
   const t = await ticketWith(extra, "SEDANG_BAIKI");
   let v = (await changeStatus(t.id, "QC", techId, t.version)).version;
   await addPhotos(t.id, "AFTER");
+  await addQcChecklist(t.id);
   v = (await changeStatus(t.id, "SIAP_DIAMBIL", techId, v)).version;
   return { id: t.id, v };
 }
@@ -226,6 +227,7 @@ test("payment includes approved extras and deposit; sets warranty with month-end
   const t = await getTicket(pre.id);
   const qc = await changeStatus(t.id, "QC", techId, t.version);
   await addPhotos(t.id, "AFTER");
+  await addQcChecklist(t.id);
   await changeStatus(t.id, "SIAP_DIAMBIL", techId, qc.version);
   // 25000 + 8000 - 5000
   await expect(recordPayment(t.id, techId, { method: "KAD", amountSen: 28000, testedInFrontOfCustomer: false }, new Date("2027-01-31T04:00:00Z"))).resolves.toMatchObject({

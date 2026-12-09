@@ -220,6 +220,9 @@ test("QC, 3 gambar SELEPAS, siap diambil (byfix_siap), bayaran, selesai (byfix_s
   await page.goto(`/tiket/${ticketId}`);
   await page.getByRole("button", { name: "QC", exact: true }).click();
   await expect(page.getByRole("button", { name: "Siap diambil" })).toBeDisabled();
+  await page.getByRole("button", { name: "Semua OK" }).click();
+  await page.getByRole("button", { name: "Simpan semakan" }).click();
+  await expect(page.getByText("Semakan selepas repair disimpan")).toBeVisible();
   await addPhotos(page, 3);
   await page.getByRole("button", { name: "Simpan gambar SELEPAS" }).click();
   await expect(page.getByText("SELEPAS (3/3)")).toBeVisible();

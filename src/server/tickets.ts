@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto";
-import type { Prisma, Source, Ticket } from "@prisma/client";
+import { Prisma, type Source, type Ticket } from "@prisma/client";
 import { prisma } from "./db";
 import { UserError } from "./errors";
 import { findOrCreateCustomer, isReturningCustomer } from "./customers";
 import { normalizePhone } from "@/domain/phone";
 import { yymm as yymmOf } from "@/domain/ticket-number";
 import { checkTransition, type TicketStatus } from "@/domain/status";
+import { QC_CHECKLIST_ITEMS, validateQcItems, qcComplete } from "@/domain/qc";
 import { sealSecret, type DeviceSecret } from "@/domain/password-vault";
 import type { NotifyEvent } from "@/domain/notify-policy";
 import { consumeOverride } from "./overrides";
@@ -182,12 +183,13 @@ export async function changeStatusTx(
     partsEta,
     paymentRecorded: t.paymentSen !== null,
     pendingQuote: pendingQuotes > 0,
+    qcComplete: qcComplete(t.qcChecklist),
   });
   if (!res.ok) {
     // Only the AFTER photo guard on QC -> SIAP_DIAMBIL can be overridden; legality is never relaxed.
     const relaxed =
       extra?.overrideId && to === "SIAP_DIAMBIL" && afterPhotos < 3
-        ? checkTransition(t.status, to, { beforePhotos, afterPhotos: 3, partsEta, paymentRecorded: t.paymentSen !== null, pendingQuote: pendingQuotes > 0 })
+        ? checkTransition(t.status, to, { beforePhotos, afterPhotos: 3, partsEta, paymentRecorded: t.paymentSen !== null, pendingQuote: pendingQuotes > 0, qcComplete: qcComplete(t.qcChecklist) })
         : null;
     if (!relaxed?.ok) throw new UserError(relaxed && !relaxed.ok ? relaxed.reason : res.reason);
     if (afterPhotos < 1) throw new UserError("Sekurang-kurangnya 1 gambar diperlukan");
@@ -199,6 +201,8 @@ export async function changeStatusTx(
   if (to !== "DIAGNOSIS") data.extraRefused = false;
   if (to === "TUNGGU_PART" && extra?.partsEta) data.partsEta = extra.partsEta;
   if (to === "SELESAI" || to === "DIBATALKAN") data.secretSealed = null;
+  // Sent back from QC for more work: the post-repair test must be done again.
+  if (to === "SEDANG_BAIKI" && t.qcChecklist !== null) data.qcChecklist = Prisma.DbNull;
   const { count } = await tx.ticket.updateMany({ where: { id: ticketId, version: expectedVersion }, data });
   if (count !== 1) throw new UserError(STALE);
   await tx.statusEvent.create({ data: { ticketId, from: t.status, to, staffId } });
@@ -228,4 +232,17 @@ export async function searchTickets(q: string): Promise<Ticket[]> {
   ];
   if (phone) or.push({ customer: { phone } }, { altPhone: phone });
   return prisma.ticket.findMany({ where: { OR: or }, orderBy: { createdAt: "desc" }, take: 50 });
+}
+
+/** Technician saves the post-repair test checklist while the ticket is in QC. */
+export async function saveQcChecklist(ticketId: string, staffId: string, items: Record<string, string>): Promise<Ticket> {
+  const err = validateQcItems(items ?? {});
+  if (err) throw new UserError(err);
+  const clean = Object.fromEntries(QC_CHECKLIST_ITEMS.map((k) => [k, items[k]]));
+  const { count } = await prisma.ticket.updateMany({
+    where: { id: ticketId, status: "QC" },
+    data: { qcChecklist: { items: clean, staffId, at: new Date().toISOString() } },
+  });
+  if (count !== 1) throw new UserError("Semakan selepas repair hanya boleh disimpan semasa QC");
+  return prisma.ticket.findUniqueOrThrow({ where: { id: ticketId } });
 }

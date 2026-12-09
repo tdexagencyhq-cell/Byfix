@@ -231,6 +231,8 @@ model Ticket {
   /// The partsEta a PARTS_LATE alert was last sent for; a changed ETA can alert again.
   partsLateNotifiedFor DateTime?
   extraRefused         Boolean      @default(false)
+  /// Post-repair test checklist from QC: { items: { [item]: "OK" | "ROSAK" | "TAK_DAPAT_DIUJI" | "TIADA" }, staffId, at }.
+  qcChecklist          Json?
   /// Acknowledged warnings: [{ code, staffId, at }].
   warningsAck          Json         @default("[]")
   createdAt            DateTime     @default(now())

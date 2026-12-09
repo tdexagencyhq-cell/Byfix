@@ -8,6 +8,7 @@ import type { Warning } from "@/domain/warnings";
 import { PhotoCapture } from "@/components/PhotoCapture";
 import { QUOTE_TEMPLATES } from "@/content/quote-templates";
 import { formatRM } from "@/domain/money";
+import { QC_CHECKLIST_ITEMS, QC_OPTIONAL_ITEMS, QC_VALUES, QC_VALUE_LABEL } from "@/domain/qc";
 import type { DeviceSecret } from "@/domain/password-vault";
 import type { TicketStatus } from "@/domain/status";
 import type { StatusOption } from "@/server/board";
@@ -22,6 +23,7 @@ import {
   recordPaymentAction,
   resendMessageAction,
   revealPasswordAction,
+  saveQcChecklistAction,
   staffDecideQuoteAction,
   withdrawQuoteAction,
 } from "./actions";
@@ -349,6 +351,47 @@ export function TicketWarnings({ ticketId, warnings, acked }: { ticketId: string
   return (
     <div className="space-y-2">
       <WarningList warnings={warnings} acked={acked} onAck={ack} />
+      {err(error)}
+    </div>
+  );
+}
+
+/** Post-repair test checklist (QC). Required before Siap diambil; never overridable. */
+export function QcChecklist({ ticketId, initial }: { ticketId: string; initial: Record<string, string> | null }) {
+  const router = useRouter();
+  const [items, setItems] = useState<Record<string, string>>(initial ?? {});
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(initial !== null);
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true);
+    setError(null);
+    const r = await saveQcChecklistAction(ticketId, items);
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    setSaved(true);
+    router.refresh();
+  }
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <p className="text-sm text-byfix-muted">Uji setiap fungsi selepas repair sebelum Siap diambil.</p>
+        <Button variant="secondary" onClick={() => { setSaved(false); setItems(Object.fromEntries(QC_CHECKLIST_ITEMS.map((k) => [k, "OK"]))); }}>Semua OK</Button>
+      </div>
+      {QC_CHECKLIST_ITEMS.map((k) => (
+        <fieldset key={k} className="flex flex-wrap items-center gap-3 border-t border-byfix-border pt-2">
+          <legend className="sr-only">{k}</legend>
+          <span className="w-40">{k}</span>
+          {QC_VALUES.filter((v) => v !== "TIADA" || QC_OPTIONAL_ITEMS.includes(k)).map((v) => (
+            <label key={v} className="flex min-h-11 items-center gap-2">
+              <input type="radio" name={`qc-${k}`} className="accent-[#E30613]" aria-label={`${k}: ${QC_VALUE_LABEL[v]}`} checked={items[k] === v} onChange={() => { setSaved(false); setItems((c) => ({ ...c, [k]: v })); }} />
+              {QC_VALUE_LABEL[v]}
+            </label>
+          ))}
+        </fieldset>
+      ))}
+      <Button disabled={busy} onClick={save}>Simpan semakan</Button>
+      {saved && <p role="status" className="text-byfix-success">Semakan selepas repair disimpan</p>}
       {err(error)}
     </div>
   );

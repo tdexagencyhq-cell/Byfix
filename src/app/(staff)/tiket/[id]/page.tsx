@@ -11,9 +11,10 @@ import { canViewPassword, can } from "@/domain/permissions";
 import { formatRM } from "@/domain/money";
 import { formatPhone } from "@/domain/phone";
 import { STATUS_LABEL } from "@/domain/status";
+import { QC_VALUE_LABEL, type QcValue } from "@/domain/qc";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
-import { AfterPhotos, QuoteStaffActions, PasswordReveal, PaymentForm, QuoteForm, StatusPanel, TicketWarnings, NoteForm, ResendButton } from "./Panels";
+import { AfterPhotos, QuoteStaffActions, PasswordReveal, PaymentForm, QcChecklist, QuoteForm, StatusPanel, TicketWarnings, NoteForm, ResendButton } from "./Panels";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +46,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const charge = canPay ? await ticketCharge(t) : null;
   const canReveal = canViewPassword(staff, t) && t.secretSealed !== null;
   const checklist = (t.checklist ?? {}) as Record<string, unknown>;
+  const qcItems = (t.qcChecklist as { items?: Record<string, string> } | null)?.items ?? null;
 
   return (
     <main className="space-y-4">
@@ -99,6 +101,21 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         </div>
         {can(staff.roles, "ticket.status") && ["SEDANG_BAIKI", "QC", "SIAP_DIAMBIL"].includes(t.status) && <AfterPhotos ticketId={t.id} />}
       </Card>
+
+      {(t.status === "QC" || t.qcChecklist !== null) && (
+        <Card>
+          <h2 className="mb-2 text-lg font-semibold">Semakan selepas repair</h2>
+          {t.status === "QC" && can(staff.roles, "ticket.status") ? (
+            <QcChecklist ticketId={t.id} initial={qcItems} />
+          ) : qcItems ? (
+            <ul className="grid grid-cols-2 gap-1 text-sm" aria-label="Semakan selepas repair">
+              {Object.entries(qcItems).map(([k, v]) => <li key={k}><span className="text-byfix-muted">{k}:</span> {QC_VALUE_LABEL[v as QcValue] ?? v}</li>)}
+            </ul>
+          ) : (
+            <p className="text-byfix-muted">Belum dibuat</p>
+          )}
+        </Card>
+      )}
 
       {t.quotes.length > 0 && (
         <Card>

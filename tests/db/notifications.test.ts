@@ -5,7 +5,7 @@ import { createQuote, recordPayment, verifyQuotePhone } from "@/server/quotes";
 import { notifyTicketEvent, resendMessage, notifyPartsLate, notifyQuoteReminder } from "@/server/notifications";
 import { FakeWhatsAppClient, CloudApiClient, setWhatsAppClient } from "@/server/whatsapp/client";
 import { WhatsAppOtpSender } from "@/server/whatsapp/otp-sender";
-import { resetDb, makeStaff, validInput, addPhotos } from "./helpers";
+import { resetDb, makeStaff, validInput, addPhotos, addQcChecklist } from "./helpers";
 
 const fake = new FakeWhatsAppClient();
 let counterId: string;
@@ -44,6 +44,7 @@ async function toSiap(id: string, version: number) {
   cur = await changeStatus(id, "SEDANG_BAIKI", techId, cur.version);
   cur = await changeStatus(id, "QC", techId, cur.version);
   await addPhotos(id, "AFTER");
+  await addQcChecklist(id);
   return changeStatus(id, "SIAP_DIAMBIL", techId, cur.version);
 }
 
@@ -79,6 +80,7 @@ test("failure recorded, status change still succeeds, resend works", async () =>
   cur = await changeStatus(t.id, "SEDANG_BAIKI", techId, cur.version);
   cur = await changeStatus(t.id, "QC", techId, cur.version);
   await addPhotos(t.id, "AFTER");
+  await addQcChecklist(t.id);
   fake.failNext("invalid number");
   const done = await changeStatus(t.id, "SIAP_DIAMBIL", techId, cur.version);
   expect(done.status).toBe("SIAP_DIAMBIL");

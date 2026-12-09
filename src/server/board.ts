@@ -2,6 +2,7 @@ import { prisma } from "./db";
 import { BOARD_COLUMNS, ticketFlags, type Flags } from "@/domain/board";
 import { checkTransition, nextStatuses, STATUS_LABEL, type TicketStatus } from "@/domain/status";
 import { formatRM } from "@/domain/money";
+import { QC_INCOMPLETE, qcComplete } from "@/domain/qc";
 import { GUARD_LABEL, isOverridableGuard } from "@/domain/warnings";
 
 export interface BoardCard {
@@ -139,7 +140,10 @@ export async function statusOptions(ticketId: string): Promise<StatusOption[]> {
       partsEta: to === "TUNGGU_PART" ? (t.partsEta ?? new Date()) : t.partsEta,
       paymentRecorded: t.paymentSen !== null,
       pendingQuote: pendingQuotes > 0,
+      qcComplete: qcComplete(t.qcChecklist),
     });
-    return { to, label: STATUS_LABEL[to], reason: res.ok ? null : res.reason, needsPartsEta, guard: !res.ok && to === "SIAP_DIAMBIL" && afterPhotos < 3 ? "AFTER_PHOTOS" : null };
+    // Only the AFTER photo guard is overridable; the post-repair checklist never is.
+    const photoGuard = !res.ok && to === "SIAP_DIAMBIL" && afterPhotos < 3 && res.reason !== QC_INCOMPLETE;
+    return { to, label: STATUS_LABEL[to], reason: res.ok ? null : res.reason, needsPartsEta, guard: photoGuard ? "AFTER_PHOTOS" : null };
   });
 }

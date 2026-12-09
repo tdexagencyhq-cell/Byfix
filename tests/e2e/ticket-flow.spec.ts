@@ -169,6 +169,12 @@ test("aliran tiket: sebut harga, kelulusan pelanggan, QC, bayaran, selesai", asy
   // QC -> Siap diambil blocked until 3 AFTER photos
   await page.goto(`/tiket/${main}`);
   await page.getByRole("button", { name: "QC", exact: true }).click();
+  // post-repair checklist first (not overridable), then the AFTER photo guard
+  await expect(page.getByText("Lengkapkan semakan selepas repair")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Override" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Semua OK" }).click();
+  await page.getByRole("button", { name: "Simpan semakan" }).click();
+  await expect(page.getByText("Semakan selepas repair disimpan")).toBeVisible();
   await expect(page.getByText("Ambil 3 gambar SELEPAS dahulu")).toBeVisible();
   await expect(page.getByRole("button", { name: "Siap diambil" })).toBeDisabled();
   const input = page.getByTestId("photo-input");

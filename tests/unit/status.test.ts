@@ -1,7 +1,7 @@
 import { test, expect } from "vitest";
 import { checkTransition, isTerminal, nextStatuses, STATUS_LABEL } from "@/domain/status";
 
-const ctx = { beforePhotos: 3, afterPhotos: 0, partsEta: null, paymentRecorded: false, pendingQuote: false };
+const ctx = { beforePhotos: 3, afterPhotos: 0, partsEta: null, paymentRecorded: false, pendingQuote: false, qcComplete: true };
 
 test("cannot skip to SIAP without after photos", () =>
   expect(checkTransition("QC", "SIAP_DIAMBIL", { ...ctx, afterPhotos: 2 })).toEqual({
@@ -11,6 +11,12 @@ test("cannot skip to SIAP without after photos", () =>
 
 test("SIAP ok with 3 after photos", () =>
   expect(checkTransition("QC", "SIAP_DIAMBIL", { ...ctx, afterPhotos: 3 }).ok).toBe(true));
+
+test("SIAP needs the post-repair checklist even with 3 after photos", () =>
+  expect(checkTransition("QC", "SIAP_DIAMBIL", { ...ctx, afterPhotos: 3, qcComplete: false })).toEqual({
+    ok: false,
+    reason: "Lengkapkan semakan selepas repair",
+  }));
 
 test("SEDANG_BAIKI needs before photos", () =>
   expect(checkTransition("DIAGNOSIS", "SEDANG_BAIKI", { ...ctx, beforePhotos: 2 })).toEqual({

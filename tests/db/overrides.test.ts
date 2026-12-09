@@ -4,7 +4,7 @@ import { createTicket, changeStatus, setTicketEventHandler } from "@/server/tick
 import { overrideGuard } from "@/server/overrides";
 import { acknowledgeWarning, ticketWarnings, draftWarnings, lookupDraftWarnings } from "@/server/warnings";
 import { getTimeline } from "@/server/board";
-import { resetDb, makeStaff, validInput, addPhotos } from "./helpers";
+import { addQcChecklist, resetDb, makeStaff, validInput, addPhotos } from "./helpers";
 
 let techId: string, mgrId: string;
 const auditCount = (staffId: string, action: string) => prisma.auditLog.count({ where: { staffId, action } });
@@ -52,7 +52,9 @@ test("AFTER_PHOTOS override relaxes QC -> SIAP_DIAMBIL only, bound to the ticket
   const t = await createTicket(validInput, mgrId);
   const other = await createTicket(validInput, mgrId);
   await prisma.ticket.update({ where: { id: t.id }, data: { status: "QC" } });
+  await addQcChecklist(t.id);
   await prisma.ticket.update({ where: { id: other.id }, data: { status: "QC" } });
+  await addQcChecklist(other.id);
   await addPhotos(t.id, "AFTER", 1);
   await addPhotos(other.id, "AFTER", 1);
   const o = await overrideGuard({ staffId: mgrId, guard: "AFTER_PHOTOS", reason, ticketId: t.id });
@@ -72,6 +74,7 @@ test("override does not skip legality or other guards", async () => {
 test("override unused when the guard does not fail", async () => {
   const t = await createTicket(validInput, mgrId);
   await prisma.ticket.update({ where: { id: t.id }, data: { status: "QC" } });
+  await addQcChecklist(t.id);
   await addPhotos(t.id, "AFTER");
   const o = await overrideGuard({ staffId: mgrId, guard: "AFTER_PHOTOS", reason });
   await changeStatus(t.id, "SIAP_DIAMBIL", mgrId, 0, { overrideId: o.id });
@@ -98,6 +101,7 @@ test("override still needs at least 1 photo (before and after)", async () => {
   await expect(createTicket({ ...validInput, beforePhotoKeys: [], overrideId: o.id }, mgrId)).rejects.toThrow("Sekurang-kurangnya 1 gambar diperlukan");
   const t = await createTicket(validInput, mgrId);
   await prisma.ticket.update({ where: { id: t.id }, data: { status: "QC" } });
+  await addQcChecklist(t.id);
   const a = await overrideGuard({ staffId: mgrId, guard: "AFTER_PHOTOS", reason, ticketId: t.id });
   await expect(changeStatus(t.id, "SIAP_DIAMBIL", mgrId, 0, { overrideId: a.id })).rejects.toThrow("Sekurang-kurangnya 1 gambar diperlukan");
   await addPhotos(t.id, "AFTER", 1);
@@ -122,4 +126,13 @@ test("unused bound override is not in the timeline", async () => {
   const t = await createTicket(validInput, mgrId);
   await overrideGuard({ staffId: mgrId, guard: "AFTER_PHOTOS", reason, ticketId: t.id });
   expect((await getTimeline(t.id)).some((i) => i.kind === "OVERRIDE")).toBe(false);
+});
+
+test("post-repair checklist is never overridable", async () => {
+  const t = await createTicket(validInput, mgrId);
+  await prisma.ticket.update({ where: { id: t.id }, data: { status: "QC" } });
+  await addPhotos(t.id, "AFTER", 1);
+  const o = await overrideGuard({ staffId: mgrId, guard: "AFTER_PHOTOS", reason, ticketId: t.id });
+  await expect(changeStatus(t.id, "SIAP_DIAMBIL", mgrId, 0, { overrideId: o.id })).rejects.toThrow("Lengkapkan semakan selepas repair");
+  expect((await prisma.override.findUniqueOrThrow({ where: { id: o.id } })).usedAt).toBeNull();
 });

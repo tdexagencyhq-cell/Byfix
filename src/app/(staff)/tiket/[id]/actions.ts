@@ -4,7 +4,7 @@ import { requireStaff } from "@/server/session";
 import { can } from "@/domain/permissions";
 import { prisma } from "@/server/db";
 import { GENERIC_ERROR, UserError } from "@/server/errors";
-import { changeStatus } from "@/server/tickets";
+import { changeStatus, saveQcChecklist } from "@/server/tickets";
 import { overrideGuard } from "@/server/overrides";
 import { acknowledgeWarning } from "@/server/warnings";
 import { resendMessage } from "@/server/notifications";
@@ -223,6 +223,18 @@ export async function acknowledgeWarningAction(ticketId: string, code: string): 
   const staff = await requireStaff("ticket.view");
   try {
     await acknowledgeWarning(ticketId, String(code), staff.id);
+    revalidatePath(`/tiket/${ticketId}`);
+    return { ok: true };
+  } catch (e) {
+    return msg(e);
+  }
+}
+
+export async function saveQcChecklistAction(ticketId: string, items: Record<string, string>): Promise<{ ok: true } | Err> {
+  const staff = await requireStaff("ticket.status");
+  try {
+    const clean = Object.fromEntries(Object.entries(items ?? {}).map(([k, v]) => [String(k), String(v)]));
+    await saveQcChecklist(String(ticketId), staff.id, clean);
     revalidatePath(`/tiket/${ticketId}`);
     return { ok: true };
   } catch (e) {

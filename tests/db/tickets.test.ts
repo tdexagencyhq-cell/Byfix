@@ -1,4 +1,5 @@
-import { test, expect, beforeEach, afterAll } from "vitest";
+import { describe, test, expect, beforeEach, afterAll } from "vitest";
+import { QC_CHECKLIST_ITEMS } from "@/domain/qc";
 import { prisma } from "@/server/db";
 import {
   createTicket,
@@ -6,9 +7,10 @@ import {
   getTicket,
   searchTickets,
   setTicketEventHandler,
+  saveQcChecklist,
 } from "@/server/tickets";
 import { statusOptions } from "@/server/board";
-import { resetDb, makeStaff, validInput, addPhotos } from "./helpers";
+import { resetDb, makeStaff, validInput, addPhotos, addQcChecklist } from "./helpers";
 
 let staffId: string;
 beforeEach(async () => {
@@ -81,6 +83,7 @@ async function driveToSelesai() {
   v = (await changeStatus(t.id, "SEDANG_BAIKI", staffId, v)).version;
   v = (await changeStatus(t.id, "QC", staffId, v)).version;
   await addPhotos(t.id, "AFTER");
+  await addQcChecklist(t.id);
   v = (await changeStatus(t.id, "SIAP_DIAMBIL", staffId, v)).version;
   await prisma.ticket.update({ where: { id: t.id }, data: { paymentSen: 25000, paymentMethod: "TUNAI" } });
   await changeStatus(t.id, "SELESAI", staffId, v);
@@ -149,4 +152,38 @@ test("manual change to MENUNGGU_KELULUSAN is refused: only a quote enters it", a
   );
   expect((await getTicket(t.id)).status).toBe("DIAGNOSIS");
   expect((await statusOptions(t.id)).map((o) => o.to)).not.toContain("MENUNGGU_KELULUSAN");
+});
+
+describe("post-repair test checklist (QC)", () => {
+  async function toQc() {
+    const t = await createTicket(validInput, staffId);
+    let v = (await changeStatus(t.id, "DIAGNOSIS", staffId, t.version)).version;
+    v = (await changeStatus(t.id, "SEDANG_BAIKI", staffId, v)).version;
+    return changeStatus(t.id, "QC", staffId, v);
+  }
+  const allOk = () => Object.fromEntries(QC_CHECKLIST_ITEMS.map((k) => [k, "OK"]));
+
+  test("QC -> SIAP_DIAMBIL blocked until every item is ticked", async () => {
+    const qc = await toQc();
+    await addPhotos(qc.id, "AFTER");
+    await expect(changeStatus(qc.id, "SIAP_DIAMBIL", staffId, qc.version)).rejects.toThrow("Lengkapkan semakan selepas repair");
+    expect((await statusOptions(qc.id)).find((o) => o.to === "SIAP_DIAMBIL")).toMatchObject({ reason: "Lengkapkan semakan selepas repair", guard: null });
+    const partial = allOk();
+    delete partial.Kamera;
+    await expect(saveQcChecklist(qc.id, staffId, partial)).rejects.toThrow("Lengkapkan semakan selepas repair: Kamera");
+    await expect(saveQcChecklist(qc.id, staffId, { ...allOk(), Kamera: "TIADA" })).rejects.toThrow("Pilihan tidak sah untuk Kamera");
+    const saved = await saveQcChecklist(qc.id, staffId, { ...allOk(), "Face ID/Cap jari": "TIADA" });
+    expect((saved.qcChecklist as { staffId: string }).staffId).toBe(staffId);
+    const done = await changeStatus(qc.id, "SIAP_DIAMBIL", staffId, saved.version);
+    expect(done.status).toBe("SIAP_DIAMBIL");
+  });
+
+  test("checklist only saved in QC, and cleared when sent back for more repair", async () => {
+    const t = await createTicket(validInput, staffId);
+    await expect(saveQcChecklist(t.id, staffId, allOk())).rejects.toThrow("hanya boleh disimpan semasa QC");
+    const qc = await toQc();
+    const s = await saveQcChecklist(qc.id, staffId, allOk());
+    const back = await changeStatus(qc.id, "SEDANG_BAIKI", staffId, s.version);
+    expect(back.qcChecklist).toBeNull();
+  });
 });

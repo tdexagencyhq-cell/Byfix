@@ -362,6 +362,7 @@ async function decideCore(
         partsEta: t.partsEta,
         paymentRecorded: false,
         pendingQuote: false,
+        qcComplete: false, // decisions never move a ticket to SIAP_DIAMBIL
       });
       if (!res.ok) {
         // Never strand the ticket: fall back to Diagnosis so the technician decides.
